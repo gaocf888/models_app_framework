@@ -34,5 +34,11 @@
       "max_points": 40,
       "skip_iterate_ids": ["haidian"]
     }
-  ]
+  ],
+  "variants": {
+    "no_bar": {
+      "charts": [],
+      "narrative_instruction": "只叙述 {item.name} 内监测站。先写座数与「其中：乡镇/街道分布」，再写主导方向和最大沉降/回弹。勿引用各区柱状统计图。无本区数据写待补充。"
+    }
+  }
 }

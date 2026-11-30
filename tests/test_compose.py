@@ -182,7 +182,8 @@ def test_quarterly_compose_districts_and_layers() -> None:
     assert "avg_delta_mm" in (city_tbl.get("column_keys") or [])
     assert not any(c.get("id") == "c_city_area_bar" for c in spec.charts)
     assert any(c.get("chart_type") == "map_placeholder" for c in spec.charts)
-    assert any(c.get("row_filter", {}).get("equals") == "朝阳区" for c in spec.charts)
+    assert not any(str(c.get("id") or "").startswith("c_district_bar") for c in spec.charts)
+    assert not any(str(c.get("id") or "").startswith("c_layer_bar") for c in spec.charts)
     assert not any(
         c.get("id") == "c_district_bar__haidian" or str(c.get("id") or "").endswith("__haidian")
         for c in spec.charts
@@ -215,6 +216,11 @@ def test_quarterly_compose_districts_and_layers() -> None:
     forecast = next(c for c in spec.chapters if c.id == "subsidence_forecast")
     assert forecast.title == "五、沉降趋势预测"
     assert "q_forecast" in forecast.source_item_ids
+    fo = " ".join(forecast.outline or [])
+    assert "（一）近12个月监测趋势与预测依据" in fo
+    assert "（二）下一季度预判与注意事项" in fo
+    assert "（三）" not in fo and "（四）" not in fo
+    assert "两个小节" in " ".join(forecast.constraints or [])
     plan_ids = {t["item_id"] for t in spec.plan_tasks}
     assert "q_forecast" in plan_ids
     assert "q_forecast_fcb" in plan_ids
