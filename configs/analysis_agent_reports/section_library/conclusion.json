@@ -22,5 +22,10 @@
   "narrative_instruction": "撰写结论，按（一）设施运行（二）平原格局（三）四个压缩层组（四）重点监测区四个小节归纳。第（三）小节必须按第一至第四压缩层组分别归纳监测站座数与沉降/回弹主导方向，座数取自事实清单中各层「×座」，禁止使用未按层过滤的总行数，禁止写成「共监测到163座」这类跨层累加。数字只来自已取数结果。",
   "allowed_outputs": ["paragraph"],
   "use_emit_tools": false,
-  "stream_live": true
+  "stream_live": true,
+  "variants": {
+    "as_chapter_five": {
+      "title": "五、结论"
+    }
+  }
 }

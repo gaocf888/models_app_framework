@@ -12,8 +12,7 @@
     { "section": "layer_intro" },
     { "section": "layer_results", "variant": "no_bar" },
     { "section": "key_area", "variant": "with_table" },
-    { "section": "subsidence_forecast" },
-    { "section": "conclusion" },
+    { "section": "conclusion", "variant": "as_chapter_five" },
     { "section": "annex_intro" },
     { "section": "annex_ground" },
     { "section": "annex_layer" }

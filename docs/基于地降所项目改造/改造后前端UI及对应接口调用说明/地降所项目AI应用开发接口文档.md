@@ -41,6 +41,7 @@
 | 2026-10-26 | 3.4 明确可用 `ok=false` 统一友好提示；补充推荐文案 | — | V1.15 |
 | 2026-10-29 | 3.4 锁库前拦截闲聊/身份/知识问答：`error=not_data_query`，不调 NL2SQL | — | V1.16 |
 | 2026-11-17 | 点站点浏览支持 `data_source=calibrated` 切人工清洗（一站一表，仅分层标/地下水/孔隙水） | — | V1.17 |
+| 2026-11-30 | 2.1 报告生成增加可选 `options.data_source`；日/周/月默认准实时，季/年默认人工清洗（与查询台一站一表同真源）；`started` 回显解析后的数据来源 | — | V1.18 |
 
 ## 通用约定
 
@@ -564,12 +565,13 @@ POST
 | options.area | false | string | 标准行政区名（如 `朝阳区`）；空/`全市`/`北京市`=不按区过滤       |
 | options.issue_no | false | string | 封面期号；空则封面显示 `XX`                         |
 | options.stream_cover | false | boolean | 是否把 `chapter_id=cover` 的封面以 SSE 真流式推出。**默认 `false`（不传即不流式输出封面）**：不推 cover 的 `chapter_start` / `summary_delta` / `chapter_complete`。终稿 `result.summary` 与 `structured_report` **仍含封面**；`chapter_index` / `slot_total` **编号不变**（封面仍占第 0 槽，正文第一章仍为 `1`）。仅匹配 `slot.id==cover`，锅炉红头 `oh_hdr` 不受影响。官方地降页应按日/周/月红头、季/年封面+目录本地绘制，或显式传 `true` |
+| options.data_source | false | string | 沉降**数据来源**（非必填、非必传）。`realtime`=准实时长表（`t_data_wash_*`）；`calibrated`=人工清洗一站一表（`sheet_*`，与 3.3 浏览 `data_source=calibrated` **同真源**）。**不传时按报告类型默认**：日/周/月 → `realtime`；季/年 → `calibrated`。显式传入优先于默认。兼容别名：`manual` / `checked` → `calibrated`。运维章（在线率/告警等 `om_result`）**不受本字段影响**。清洗配置无对应表的气象/GNSS 等在 `calibrated` 下为空（不回落准实时） |
 
 ### 返回字段（SSE，按出现顺序）
 
 | 事件 | 说明 |
 |------|------|
-| started | `stream_id`、`request_id`；地降可含 `period.period_label`；运维批次为 `period.ops_snapshot_time`（窗末日无批次时 `period.ops_fallback=true`） |
+| started | `stream_id`、`request_id`；地降可含 `period`（`t_start`/`t_end`/`period_label`/`area`，以及解析后的 `data_source` / `data_source_label`）；顶层亦可含 `data_source`、`data_source_label`；运维批次为 `period.ops_snapshot_time`（窗末日无批次时 `period.ops_fallback=true`） |
 | analysis_agent_meta | 章节总数等 |
 | analysis_agent_nl2sql_done | 取数进度；**忽略 sql** |
 | analysis_agent_chapter_start | 新章节开始 |
@@ -621,6 +623,8 @@ chapter_start
   }
 }
 ```
+
+上例为季报且**未传** `options.data_source`，后端按默认使用 `calibrated`（人工清洗）。日/周/月不传则默认 `realtime`。若季报临时要对比准实时，在 `options` 加 `"data_source": "realtime"`；日报告强制清洗则加 `"data_source": "calibrated"`。
 
 不传 `options.stream_cover`（或传 `false`）时，上述请求 **不会** 收到 `chapter_id=cover` 的 SSE；终稿 `result.summary` 仍以封面 Markdown 开头。需要后端推封面时在 `options` 加 `"stream_cover": true`。
 

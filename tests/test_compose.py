@@ -213,28 +213,16 @@ def test_quarterly_compose_districts_and_layers() -> None:
     assert "最大" in key_inst and "次之" in key_inst
     assert "分层监测结果" in key_inst
     assert "严禁逐站罗列" in key_inst or "禁止逐站罗列" in key_inst
-    forecast = next(c for c in spec.chapters if c.id == "subsidence_forecast")
-    assert forecast.title == "五、沉降趋势预测"
-    assert "q_forecast" in forecast.source_item_ids
-    fo = " ".join(forecast.outline or [])
-    assert "（一）近12个月监测趋势与预测依据" in fo
-    assert "（二）下一季度预判与注意事项" in fo
-    assert "（三）" not in fo and "（四）" not in fo
-    assert "两个小节" in " ".join(forecast.constraints or [])
+    # 暂时从季/年 compose 隐藏「五、沉降趋势预测」；板块库仍保留
+    assert not any(c.id == "subsidence_forecast" for c in spec.chapters)
     plan_ids = {t["item_id"] for t in spec.plan_tasks}
-    assert "q_forecast" in plan_ids
-    assert "q_forecast_fcb" in plan_ids
-    assert "q_forecast_kxsylj" in plan_ids
-    assert any(
-        c.get("id") == "c_forecast_trend" and c.get("chart_type") == "line"
-        for c in spec.charts
-    )
+    assert "q_forecast" not in plan_ids
+    assert not any(c.get("id") == "c_forecast_trend" for c in spec.charts)
     conclusion = next(c for c in spec.chapters if c.id == "conclusion")
-    assert conclusion.title == "六、结论"
+    assert conclusion.title == "五、结论"
     cons = " ".join(conclusion.constraints or [])
     assert "禁止把各层站点数相加" in cons
     ids = [c.id for c in spec.chapters]
-    assert ids.index("subsidence_forecast") < ids.index("conclusion")
     assert "annex_intro" in ids
     annex_intro = next(c for c in spec.chapters if c.id == "annex_intro")
     assert annex_intro.title == "附表"
