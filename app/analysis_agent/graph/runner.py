@@ -211,9 +211,28 @@ class AnalysisAgentGraphRunner:
             analysis_type=analysis_type, status="started"
         ).inc()
         if is_subsidence_type(analysis_type):
+            from app.analysis_agent.data_source import (
+                data_source_label_zh,
+                resolve_report_data_source,
+            )
+
             opts = apply_resolved_period(analysis_type, opts)
+            data_source = resolve_report_data_source(analysis_type, opts)
+            opts["data_source"] = data_source
+            resolved_pre = opts.get("_resolved") if isinstance(opts.get("_resolved"), dict) else {}
+            resolved_pre = dict(resolved_pre)
+            resolved_pre["data_source"] = data_source
+            resolved_pre["data_source_label"] = data_source_label_zh(data_source)
+            opts["_resolved"] = resolved_pre
             executor = getattr(self._orch._nl2sql, "_executor", None) or SQLExecutor()
             opts = await apply_period_data_fallback(analysis_type, opts, executor=executor)
+            # fallback 可能换窗，保留 data_source 标注
+            resolved_after = opts.get("_resolved") if isinstance(opts.get("_resolved"), dict) else {}
+            if isinstance(resolved_after, dict):
+                resolved_after = dict(resolved_after)
+                resolved_after["data_source"] = data_source
+                resolved_after["data_source_label"] = data_source_label_zh(data_source)
+                opts["_resolved"] = resolved_after
             opts = await apply_ops_snapshot_bind(analysis_type, opts, executor=executor)
             resolved = opts.get("_resolved") if isinstance(opts.get("_resolved"), dict) else {}
             if not (query or "").strip() and resolved:
@@ -226,6 +245,9 @@ class AnalysisAgentGraphRunner:
         if is_subsidence_type(analysis_type):
             resolved = opts.get("_resolved") if isinstance(opts.get("_resolved"), dict) else {}
             started["period"] = period_sse_dict(resolved)
+            if resolved.get("data_source"):
+                started["data_source"] = resolved.get("data_source")
+                started["data_source_label"] = resolved.get("data_source_label")
         yield started
         initial = self._build_initial_state(
             request_id=rid,

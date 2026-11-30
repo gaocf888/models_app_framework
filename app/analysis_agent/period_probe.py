@@ -77,6 +77,37 @@ class SqlPeriodDataProbe:
         return parse_resolved_dt(raw)
 
 
+class CalibratedPeriodDataProbe:
+    """人工清洗一站一表：与 SqlPeriodDataProbe 同协议。"""
+
+    def __init__(self, executor: SQLExecutor) -> None:
+        self._executor = executor
+
+    async def has_paired(self, resolved: dict[str, Any]) -> bool:
+        from app.analysis_agent.deterministics.calibrated_wash import calibrated_has_paired
+
+        return await calibrated_has_paired(resolved=resolved, executor=self._executor)
+
+    async def max_data_time_before(self, before: datetime, resolved: dict[str, Any]) -> datetime | None:
+        from app.analysis_agent.deterministics.calibrated_wash import (
+            calibrated_max_data_time_before,
+        )
+
+        return await calibrated_max_data_time_before(
+            before=before, resolved=resolved, executor=self._executor
+        )
+
+
+def build_period_data_probe(
+    executor: SQLExecutor,
+    *,
+    data_source: str = "realtime",
+) -> PeriodDataProbe:
+    if (data_source or "").strip().lower() == "calibrated":
+        return CalibratedPeriodDataProbe(executor)
+    return SqlPeriodDataProbe(executor)
+
+
 async def apply_period_data_fallback(
     analysis_type: str,
     options: dict[str, Any] | None,
@@ -91,7 +122,13 @@ async def apply_period_data_fallback(
     resolved_in = opts.get("_resolved")
     if not isinstance(resolved_in, dict) or not resolved_in.get("t_start") or not resolved_in.get("t_end"):
         return opts
-    impl: PeriodDataProbe = probe or SqlPeriodDataProbe(executor or SQLExecutor())
+    if probe is not None:
+        impl = probe
+    else:
+        from app.analysis_agent.data_source import resolve_report_data_source
+
+        src = resolve_report_data_source(analysis_type, opts)
+        impl = build_period_data_probe(executor or SQLExecutor(), data_source=src)
 
     resolved = dict(resolved_in)
     resolved.setdefault("requested_t_start", resolved["t_start"])

@@ -67,6 +67,14 @@ class AnalysisAgentOptions(BaseModel):
             "官方地降页应按模版本地画红头/目录，或显式传 true。"
         ),
     )
+    data_source: Optional[str] = Field(
+        None,
+        description=(
+            "沉降数据来源：realtime=准实时长表；calibrated=人工清洗一站一表（与查询台 browse 同真源）。"
+            "非必填：日/周/月默认 realtime，季/年默认 calibrated；显式传入优先。"
+            "运维 om_result 不受本字段影响。无清洗表的气象/GNSS 在 calibrated 下为空（不回落准实时）。"
+        ),
+    )
 
     @model_validator(mode="after")
     def _pair_start_end(self) -> "AnalysisAgentOptions":
@@ -81,6 +89,16 @@ class AnalysisAgentOptions(BaseModel):
                 resolve_area(self.area)
             except PeriodValidationError as exc:
                 raise ValueError(str(exc)) from exc
+        if self.data_source is not None and str(self.data_source).strip() != "":
+            from app.analysis_agent.data_source import parse_report_data_source
+
+            try:
+                parsed = parse_report_data_source(self.data_source)
+            except ValueError as exc:
+                raise ValueError(str(exc)) from exc
+            self.data_source = parsed
+        else:
+            self.data_source = None
         return self
 
 

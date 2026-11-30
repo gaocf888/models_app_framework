@@ -797,6 +797,10 @@ class SlotOrchestrator:
                 return events
 
         if ex == "sql_template":
+            from app.analysis_agent.data_source import (
+                is_calibrated_sql_file,
+                resolve_report_data_source,
+            )
             from app.analysis_agent.deterministics.fcb_endpoints import run_sql_template
             from app.nl2sql.executor import SQLExecutor
 
@@ -804,13 +808,29 @@ class SlotOrchestrator:
             if executor is None or not callable(getattr(executor, "execute", None)):
                 executor = SQLExecutor()
             t0 = time.perf_counter()
+            sql_file = str(task.get("sql_file") or "")
             try:
-                rows, sql = await run_sql_template(
-                    sql_file=str(task.get("sql_file") or ""),
-                    resolved=resolved,
-                    executor=executor,
-                    max_rows=max_rows,
+                data_source = resolve_report_data_source(
+                    analysis_type, state.get("options") or {}
                 )
+                if data_source == "calibrated" and is_calibrated_sql_file(sql_file):
+                    from app.analysis_agent.deterministics.calibrated_wash import (
+                        run_calibrated_sql_template,
+                    )
+
+                    rows, sql = await run_calibrated_sql_template(
+                        sql_file=sql_file,
+                        resolved=resolved,
+                        executor=executor,
+                        max_rows=max_rows,
+                    )
+                else:
+                    rows, sql = await run_sql_template(
+                        sql_file=sql_file,
+                        resolved=resolved,
+                        executor=executor,
+                        max_rows=max_rows,
+                    )
                 latency_ms = int((time.perf_counter() - t0) * 1000)
                 gathered[item_id] = rows
                 task_status[item_id] = task_status_from_rows(item_id, rows, mandatory=mandatory)

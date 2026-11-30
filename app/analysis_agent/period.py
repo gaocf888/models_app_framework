@@ -410,6 +410,9 @@ def period_sse_dict(resolved: dict[str, Any] | None) -> dict[str, Any]:
         out["ops_fallback_reason"] = data.get("ops_fallback_reason") or "no_ops_snapshot_on_window_end_day"
     elif "ops_fallback" in data:
         out["ops_fallback"] = False
+    if data.get("data_source"):
+        out["data_source"] = data.get("data_source")
+        out["data_source_label"] = data.get("data_source_label")
     return out
 
 
