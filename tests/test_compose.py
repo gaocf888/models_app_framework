@@ -180,8 +180,7 @@ def test_quarterly_compose_districts_and_layers() -> None:
     city_tbl = next(t for t in spec.tables if t.get("id") == "t_city_area_rank")
     assert "平均沉降量/毫米" in (city_tbl.get("columns") or [])
     assert "avg_delta_mm" in (city_tbl.get("column_keys") or [])
-    city_bar = next(c for c in spec.charts if c.get("id") == "c_city_area_bar")
-    assert city_bar.get("y_field") == "avg_delta_mm"
+    assert not any(c.get("id") == "c_city_area_bar" for c in spec.charts)
     assert any(c.get("chart_type") == "map_placeholder" for c in spec.charts)
     assert any(c.get("row_filter", {}).get("equals") == "朝阳区" for c in spec.charts)
     assert not any(

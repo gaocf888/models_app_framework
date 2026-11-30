@@ -6,7 +6,7 @@
     { "section": "cover", "variant": "quarterly", "params": { "cover_kind": "quarterly", "period_kind": "year" } },
     { "section": "quarterly_preface" },
     { "section": "regional_results" },
-    { "section": "city_plain" },
+    { "section": "city_plain", "variant": "no_area_bar" },
     { "section": "district_intro" },
     { "section": "district_results" },
     { "section": "layer_intro" },

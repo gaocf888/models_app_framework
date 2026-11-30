@@ -55,5 +55,25 @@
       "source_item_ids": ["q_layer0"],
       "attach_to_chapter": "@self"
     }
-  ]
+  ],
+  "variants": {
+    "no_area_bar": {
+      "static_body": "{{NARRATIVE}}\n",
+      "outline": [
+        "各行政区周期平均沉降对比（结合统计表）",
+        "沉降/回弹显著区域",
+        "全部站点：最大与次之沉降、最大与次之回弹（站名+量）"
+      ],
+      "narrative_instruction": "撰写全市平原区监测成果，必须覆盖：①按行政区解读平均沉降/回弹格局（结合已渲染统计表，勿引用图2-1或平均沉降量柱状图）；②基于全部监测站写出最大、次之沉降站及沉降量，以及最大、次之回弹站及回弹量（站名用「位于××的F××监测站」）。相关表图已由程序渲染，勿重复制图。数字只来自事实清单。",
+      "charts": [
+        {
+          "id": "c_city_map",
+          "title": "全市平原沉降分布图",
+          "chart_type": "map_placeholder",
+          "source_item_ids": ["q_layer0"],
+          "attach_to_chapter": "@self"
+        }
+      ]
+    }
+  }
 }

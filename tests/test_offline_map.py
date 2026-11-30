@@ -439,3 +439,11 @@ def test_quarterly_city_plain_keeps_map_chart() -> None:
     spec = load_report_spec("subsidence_quarterly")
     assert spec is not None
     assert any(c.get("id") == "c_city_map" for c in spec.charts)
+    assert not any(c.get("id") == "c_city_area_bar" for c in spec.charts)
+
+
+def test_yearly_city_plain_also_drops_area_bar() -> None:
+    spec = load_report_spec("subsidence_yearly")
+    assert spec is not None
+    assert not any(c.get("id") == "c_city_area_bar" for c in spec.charts)
+    assert any(c.get("id") == "c_city_map" for c in spec.charts)
