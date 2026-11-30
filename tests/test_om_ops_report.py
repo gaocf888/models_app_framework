@@ -160,6 +160,28 @@ def test_plain_monitoring_narrative_no_delta_no_mean() -> None:
     assert "回弹最大" in md
 
 
+def test_plain_monitoring_narrative_omits_flat_when_zero() -> None:
+    from app.analysis_agent.deterministics.plain_narrative import (
+        render_plain_monitoring_narrative,
+    )
+
+    md = render_plain_monitoring_narrative(
+        {
+            "q_layer0": [
+                {"area": "朝阳区", "project_name": "F29(东窑)", "delta_mm": -12.5},
+                {"area": "海淀区", "project_name": "回龙观", "delta_mm": 3.2},
+                {"area": "通州区", "project_name": "张家湾", "delta_mm": 1.1},
+            ]
+        },
+        period_label="2026年11月10日—2026年11月16日",
+    )
+    assert "无垂向形变" not in md
+    assert "未见记录" not in md
+    assert "请补充" not in md
+    assert "发生沉降" in md and "出现回弹" in md
+    assert "朝阳区" in md and "海淀区" in md
+
+
 def test_ops_narrative_covers_every_rate_type() -> None:
     from app.analysis_agent.deterministics.ops_narrative import render_station_ops_narrative
 

@@ -62,6 +62,10 @@ def build_section_user_prompt(
             "【数字硬约束】正文中每个阿拉伯数字（含小数、百分数里的数字）必须能在上方事实清单中找到"
             "同一数值；禁止口算、改小数位或写出清单外的数字。没有对应数字时写「待补充」。"
         )
+        parts.append(
+            "【表述硬约束】正文禁止出现Δ、∆、δ、\\Delta 及「Δ<0」「Δ>0」「Δ=…」等符号或公式；"
+            "沉降/回弹只用中文表述（如「发生沉降」「出现回弹」），不要用希腊字母或不等式代替。"
+        )
     if rag_block:
         parts.append(rag_block)
     return "\n\n".join(p for p in parts if p)

@@ -36,7 +36,8 @@ def _system_prompt(analysis_type: str, prompts: PromptTemplateRegistry) -> str:
     elif (analysis_type or "").startswith("subsidence_"):
         default_system = (
             "你是北京市地面沉降监测报告撰写专家。"
-            "正文禁止出现希腊字母、计算公式、英文字段名和「层位0」；"
+            "正文禁止出现希腊字母（含Δ、∆、δ）、LaTeX（含\\Delta）、计算公式、英文字段名和「层位0」；"
+            "禁止写「Δ<0」「Δ>0」等符号，一律用中文「沉降」「回弹」表述；"
             "表图有符号数中负值为沉降、正值为回弹；正文用绝对值并写「毫米」「回弹」。"
         )
     return (system_tpl.content if system_tpl else "").strip() or default_system
@@ -211,6 +212,14 @@ async def synthesize_section(
                 include_emit_tools=True,
             )
             body = (result.markdown or "").strip()
+            if (analysis_type or "").startswith("subsidence_") and body:
+                body = core.sanitize_report_narrative(body)
+                result = SectionSynthesisResult(
+                    markdown=body,
+                    tables=result.tables,
+                    charts=result.charts,
+                    table_markdowns=result.table_markdowns,
+                )
             _audit_narrative_numbers(slot.id, body, allowed, source="react")
             if not body:
                 body = fallback or "（待补充）"
@@ -228,8 +237,11 @@ async def synthesize_section(
         {"role": "user", "content": user_prompt},
     ]
     stream_kw: dict[str, Any] = {"max_tokens": cfg.narrative_max_tokens}
-    if slot.id in _NUMBER_LOCKED_SLOTS or (analysis_type or "").startswith("subsidence_"):
+    is_subsidence = (analysis_type or "").startswith("subsidence_")
+    if slot.id in _NUMBER_LOCKED_SLOTS or is_subsidence:
         stream_kw["temperature"] = 0.0
+    # 沉降报告先收齐再净化推送，避免流式半截残留「Δ < 0」
+    emit_live = not is_subsidence
     buf = ""
     n = 0
     try:
@@ -247,14 +259,19 @@ async def synthesize_section(
             if chunk:
                 buf += chunk
                 n += 1
-                await _emit_delta(on_delta, chunk)
+                if emit_live:
+                    await _emit_delta(on_delta, chunk)
     except Exception as exc:  # noqa: BLE001
         body = buf.strip()
+        if is_subsidence and body:
+            body = core.sanitize_report_narrative(body)
         if body:
             logger.warning(
                 "section stream_chat failed slot=%s, keep streamed: %s", slot.id, exc
             )
             _audit_narrative_numbers(slot.id, body, allowed, source="llm")
+            if is_subsidence:
+                await _emit_delta(on_delta, body)
             return SectionSynthesisResult(markdown=body)
         if fallback:
             logger.warning(
@@ -271,9 +288,13 @@ async def synthesize_section(
         raise
 
     body = buf.strip()
+    if is_subsidence and body:
+        body = core.sanitize_report_narrative(body)
     _audit_narrative_numbers(slot.id, body, allowed, source="llm")
     if not body:
         body = fallback or "（待补充）"
+        await _emit_delta(on_delta, body)
+    elif is_subsidence:
         await _emit_delta(on_delta, body)
     return SectionSynthesisResult(markdown=body)
 

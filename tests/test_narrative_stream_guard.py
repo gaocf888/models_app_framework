@@ -89,10 +89,10 @@ async def test_station_ops_rejects_hallucinated_number_keeps_streamed_text(
             use_react_agent=False,
             on_delta=on_delta,
         )
-    joined = "".join(deltas)
+    # 沉降类报告先收齐再净化推送，避免半截残留公式符号
     assert result.markdown == "GNSS共计设备200台，在线率100%。"
-    assert joined == result.markdown
-    assert deltas == ["GNSS共计设备", "200台，在线率100%。"]
+    assert "".join(deltas) == result.markdown
+    assert deltas == [result.markdown]
     messages = [r.getMessage() for r in caplog.records]
     assert any("section numbers rejected slot=station_ops extra=['200']" in m for m in messages)
     assert any(
@@ -158,11 +158,57 @@ async def test_station_ops_keeps_llm_when_numbers_in_allowlist(
         )
     assert result.markdown.startswith("GNSS共计设备92台")
     assert "".join(deltas) == result.markdown
+    assert deltas == [result.markdown]
     messages = [r.getMessage() for r in caplog.records]
     assert any(
         "section numbers result slot=station_ops numbers_ok=true source=llm" in m
         for m in messages
     )
+
+
+@pytest.mark.asyncio
+async def test_subsidence_stream_strips_delta_before_emit() -> None:
+    async def _gen(**_kwargs):
+        yield "该区域地面持续发生沉降，"
+        yield "Δ < 0。辅助量稳定。"
+
+    client = MagicMock()
+    client.stream_chat = _gen
+    deltas: list[str] = []
+
+    async def on_delta(text: str) -> None:
+        deltas.append(text)
+
+    slot = AnalysisAgentSlot(
+        id="typical_curve",
+        kind="llm_section",
+        title="典型曲线",
+        use_emit_tools=False,
+        source_item_ids=["q_typical"],
+    )
+    prompts = MagicMock()
+    prompts.get = MagicMock(return_value=None)
+    with patch(
+        "app.analysis_agent.agents.section_agent.get_synthesis_template",
+        return_value=(None, None),
+    ):
+        result = await synthesize_section(
+            prompts=prompts,
+            slot=slot,
+            query="月报",
+            gathered_data={"q_typical": []},
+            context_snippets=[],
+            task_status={},
+            hybrid_rag=None,
+            analysis_type="subsidence_monthly",
+            llm_client=client,
+            use_react_agent=False,
+            on_delta=on_delta,
+        )
+    assert "Δ" not in result.markdown
+    assert "< 0" not in result.markdown
+    assert "发生沉降" in result.markdown
+    assert "".join(deltas) == result.markdown
 
 
 @pytest.mark.asyncio

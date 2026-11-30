@@ -469,7 +469,10 @@ def _append_area_rank_facts(lines: list[str], rows: list[dict]) -> None:
         avg = _numeric(row.get("avg_delta_mm"))
         n = int(row.get("station_count") or 0)
         avg_txt = format_mm(avg, signed=True) + "毫米" if avg is not None else "待补充"
-        lines.append(f"- {area} {n}座，平均沉降量{avg_txt}（负值为沉降，正值为回弹）")
+        lines.append(
+            f"- {area} {n}座，平均沉降量{avg_txt}"
+            f"（表图负数表示沉降、正数表示回弹；正文只写中文沉降/回弹，禁止写Δ）"
+        )
 
 
 def _row_layer_from(row: dict) -> int:

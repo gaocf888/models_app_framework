@@ -30,6 +30,18 @@ def test_strip_formula_from_narrative() -> None:
     assert "Δ" not in sanitize_report_narrative(raw)
 
 
+def test_strip_delta_comparison_phrases() -> None:
+    raw = "表明该区域地面持续发生沉降，Δ < 0。同时，K10-5 孔隙水稳定。"
+    out = sanitize_report_narrative(raw)
+    assert "Δ" not in out
+    assert "∆" not in out
+    assert "< 0" not in out
+    assert "> 0" not in out
+    assert "发生沉降" in out
+    assert "K10-5" in out
+    assert "Δ" not in sanitize_report_narrative("回弹，$\\Delta > 0$。辅助量稳定。")
+
+
 def test_sanitize_replaces_chart_config_id_with_title() -> None:
     raw = "根据图 `c_typical_dual` 的显示，F10-7 分层标与 K10-5 孔隙水同步变化。"
     out = sanitize_report_narrative(

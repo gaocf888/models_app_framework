@@ -9,13 +9,23 @@ from __future__ import annotations
 import re
 from typing import Any
 
+# 希腊大写 Δ(U+0394)、增分号 ∆(U+2206)、小写 δ，以及 LaTeX/ASCII 写法
+_DELTA_CHAR = r"(?:[Δ∆δ]|\\Delta|\\delta)"
+_CMP = r"[<＜>≤＞≥]=?"
+
 _FORMULA_PATTERNS = (
-    re.compile(r"Δ\s*=\s*[^\n。；;]*"),
+    # 「，Δ < 0」「$\Delta>0$」整段删掉，避免残留「 < 0」或孤立 $
+    re.compile(
+        rf"[，,、；;]?\s*\$?\s*{_DELTA_CHAR}\s*\$?\s*{_CMP}\s*0\.?\s*\$?"
+    ),
+    re.compile(rf"\$?\s*{_DELTA_CHAR}\s*\$?\s*=\s*[^\n。；;$]*\$?"),
+    re.compile(r"\$\s*\\?Delta\s*" + _CMP + r"\s*0\s*\$", re.IGNORECASE),
     re.compile(r"total_settle(?:\s*\([^)]*\))?"),
     re.compile(r"\bdelta_mm\b"),
     re.compile(r"窗初\s*[−\-－]\s*窗末"),
     re.compile(r"窗末\s*[−\-－]\s*窗初"),
-    re.compile(r"Δ"),
+    re.compile(rf"\$?\s*{_DELTA_CHAR}\s*\$?"),
+    re.compile(r"[Δ∆δ]"),
 )
 
 
@@ -62,6 +72,10 @@ def strip_formula_text(text: str) -> str:
     out = text or ""
     for pat in _FORMULA_PATTERNS:
         out = pat.sub("", out)
+    # 删符号后可能留下的空洞标点
+    out = re.sub(r"[，,、]{2,}", "，", out)
+    out = re.sub(r"，\s*。", "。", out)
+    out = re.sub(r"。{2,}", "。", out)
     out = re.sub(r"[ \t]{2,}", " ", out)
     out = re.sub(r"\n{3,}", "\n\n", out)
     return out.strip()

@@ -47,8 +47,10 @@ def test_daily_plain_monitoring_asks_districts_and_extremes() -> None:
     assert "平均Δ" not in outline
     assert "禁止" in constraints
     assert "回弹" in constraints
+    assert "无垂向形变" in constraints
     instruction = ch.narrative_instruction or ""
     assert "平均沉降量" in instruction
+    assert "大于0" in instruction or ">0" in instruction
 
 
 def test_weekly_monthly_key_area_uses_q_key_area() -> None:
