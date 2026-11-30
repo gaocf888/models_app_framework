@@ -69,7 +69,7 @@ def test_build_section_ops_from_sql():
         ),
     )
     text = build_data_source_section(facts)
-    assert "运维监测" in text
+    assert "数据口径" not in text
     assert "仪器在线率" in text
     assert "最新一批" in text
     assert "不涉及沉降" in text

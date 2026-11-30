@@ -271,21 +271,6 @@ def _display_tables(facts: Nl2sqlDataSourceFacts) -> list[str]:
     return labels
 
 
-def _caliber_line(facts: Nl2sqlDataSourceFacts) -> str:
-    if facts.ops_routed:
-        return "运维监测（最新批次）"
-    try:
-        from app.llm.graphs.chatbot_business_profile import get_chatbot_business_profile
-
-        if get_chatbot_business_profile().domain == "subsidence":
-            from app.nl2sql.schema_routing import settlement_data_source_label_zh
-
-            return settlement_data_source_label_zh()
-    except Exception:  # noqa: BLE001
-        pass
-    return ""
-
-
 def _filter_lines(facts: Nl2sqlDataSourceFacts) -> list[str]:
     parts: list[str] = []
     if facts.district:
@@ -355,15 +340,12 @@ def build_data_source_section(facts: Nl2sqlDataSourceFacts | None) -> str:
     if facts is None:
         return ""
     tables = _display_tables(facts)
-    caliber = _caliber_line(facts)
     filters = _filter_lines(facts)
-    # 至少要有数据表、筛选、库或运维标记；仅有全局口径不够（避免空壳段）
+    # 至少要有数据表、筛选、库或运维标记（不再输出「数据口径」）
     if not tables and not filters and not facts.ops_routed and not facts.library_display_name:
         return ""
 
     lines: list[str] = ["**数据来源**", ""]
-    if caliber:
-        lines.append(f"- **数据口径**：{caliber}")
     if tables:
         lines.append(f"- **数据表**：{'；'.join(tables)}")
     if filters:
