@@ -269,6 +269,14 @@ def chart_from_config(
         echarts_series = [
             {"name": s["name"], "type": "bar", "data": list(s["data"])} for s in series_list
         ]
+        # 三率类百分图：纵轴 0–100，刻度 20；柱值已在 series.data / values 中供前端标柱顶
+        y_axis = {
+            "type": "value",
+            "name": "%",
+            "min": 0,
+            "max": 100,
+            "interval": 20,
+        }
         return {
             "id": chart_id,
             "chart_type": "bar",
@@ -283,7 +291,7 @@ def chart_from_config(
                 "option": {
                     "legend": {"data": [s["name"] for s in series_list]},
                     "xAxis": {"type": "category", "data": categories},
-                    "yAxis": {"type": "value", "name": "%"},
+                    "yAxis": y_axis,
                     "series": echarts_series,
                 },
             },

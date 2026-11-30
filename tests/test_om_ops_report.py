@@ -275,6 +275,10 @@ def test_grouped_bar_y_fields() -> None:
     assert ch["spec"]["series"][0].get("data") == [95.0, 100.0]
     assert (ch["spec"].get("option") or {}).get("series")
     assert ch["spec"]["option"]["series"][0]["data"] == [95.0, 100.0]
+    y_axis = (ch["spec"].get("option") or {}).get("yAxis") or {}
+    assert y_axis.get("min") == 0
+    assert y_axis.get("max") == 100
+    assert y_axis.get("interval") == 20
     assert not ch.get("image_base64")
 
     rendered = render_configured_chart(

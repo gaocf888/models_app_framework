@@ -941,11 +941,24 @@
           ? s.data
           : seriesNumeric(s, cats),
       }));
+      // 百分率分组柱：优先用后端 option.yAxis（0–100 / interval 20），避免 ECharts 自动到 105、刻度过密
+      const yFromOpt = opt.yAxis && typeof opt.yAxis === "object" && !Array.isArray(opt.yAxis)
+        ? opt.yAxis
+        : null;
+      const yAxis = {
+        type: "value",
+        name: (yFromOpt && yFromOpt.name) || "%",
+        min: yFromOpt && yFromOpt.min != null ? yFromOpt.min : 0,
+        max: yFromOpt && yFromOpt.max != null ? yFromOpt.max : 100,
+        interval: yFromOpt && yFromOpt.interval != null ? yFromOpt.interval : 20,
+        axisLabel: axis,
+        splitLine: { lineStyle: { color: "#2d3a4d" } },
+      };
       inst.setOption({
         ...base,
         legend: { textStyle: { color: "#8b9cb3" }, data: eSeries.map((s) => s.name) },
         xAxis: { type: "category", data: cats, axisLabel: { ...axis, rotate: 20 } },
-        yAxis: { type: "value", name: "%", axisLabel: axis, splitLine: { lineStyle: { color: "#2d3a4d" } } },
+        yAxis: yAxis,
         series: eSeries,
       });
       requestAnimationFrame(function () { inst.resize(); });
