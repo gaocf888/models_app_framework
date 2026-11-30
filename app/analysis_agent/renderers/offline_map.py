@@ -134,6 +134,41 @@ def stations_from_layer0_rows(rows: list[dict[str, Any]] | None) -> list[dict[st
     return out
 
 
+def _view_bounds_from_stations(
+    stations: list[dict[str, Any]],
+    *,
+    fallback: tuple[float, float, float, float] | None = None,
+    pad_frac: float = 0.08,
+    min_span: float = 0.08,
+) -> tuple[float, float, float, float]:
+    """制图视口：有站时用站点 lon/lat 包络+边距；无站回退 fallback（通常为全市界）。
+
+    返回 (minx, miny, maxx, maxy)。边距已含在结果中，调用方可直接 set_xlim/ylim。
+    """
+    lons = [float(s["lon"]) for s in stations if isinstance(s, dict) and s.get("lon") is not None]
+    lats = [float(s["lat"]) for s in stations if isinstance(s, dict) and s.get("lat") is not None]
+    if len(lons) < 1 or len(lats) < 1:
+        if fallback is not None:
+            return (
+                float(fallback[0]),
+                float(fallback[1]),
+                float(fallback[2]),
+                float(fallback[3]),
+            )
+        return (116.0, 39.6, 117.0, 40.3)
+    minx, maxx = min(lons), max(lons)
+    miny, maxy = min(lats), max(lats)
+    if maxx - minx < min_span:
+        mid = (minx + maxx) / 2.0
+        minx, maxx = mid - min_span / 2.0, mid + min_span / 2.0
+    if maxy - miny < min_span:
+        mid = (miny + maxy) / 2.0
+        miny, maxy = mid - min_span / 2.0, mid + min_span / 2.0
+    pad_x = (maxx - minx) * pad_frac
+    pad_y = (maxy - miny) * pad_frac
+    return (minx - pad_x, miny - pad_y, maxx + pad_x, maxy + pad_y)
+
+
 def default_map_assets_dir() -> Path:
     override = (os.getenv("ANALYSIS_AGENT_MAP_ASSETS_DIR") or "").strip()
     if override:
@@ -1481,14 +1516,20 @@ def _render_with_basemap(stations: list[dict[str, Any]], title: str, basemap: di
         _plot_boundary(ax, geom, color="#5a5a5a", linewidth=0.8, zorder=2, linestyle=(0, (4.0, 2.4)))
     _plot_city_outline(ax, basemap.get("city_union"))
     name_col = basemap.get("name_col")
-    minx, miny, maxx, maxy = beijing.total_bounds
+    city_minx, city_miny, city_maxx, city_maxy = beijing.total_bounds
+    minx, miny, maxx, maxy = _view_bounds_from_stations(
+        stations,
+        fallback=(float(city_minx), float(city_miny), float(city_maxx), float(city_maxy)),
+    )
     lon_span = max(maxx - minx, 1e-6)
     lat_span = max(maxy - miny, 1e-6)
     district_pts: list[tuple[float, float, str]] = []
     if name_col:
         for geom, name in zip(beijing.geometry, beijing[name_col]):
             pt = geom.representative_point()
-            district_pts.append((float(pt.x), float(pt.y), str(name)))
+            px, py = float(pt.x), float(pt.y)
+            if minx <= px <= maxx and miny <= py <= maxy:
+                district_pts.append((px, py, str(name)))
     draft = _plan_station_labels(stations, minx, maxx, miny, maxy)
     placed_districts = _plan_district_labels(
         district_pts, lon_span, lat_span, occupied=_station_plan_boxes(draft)
@@ -1504,17 +1545,13 @@ def _render_with_basemap(stations: list[dict[str, Any]], title: str, basemap: di
     _draw_district_labels(ax, placed_districts)
     _draw_stations(ax, stations, minx, maxx, miny, maxy, plan=planned)
     ax.set_title(title, fontsize=16, pad=16, fontproperties=cjk_font_properties(16))
-    pad_x = (maxx - minx) * 0.035
-    pad_y = (maxy - miny) * 0.035
-    view_minx, view_maxx = minx - pad_x, maxx + pad_x
-    view_miny, view_maxy = miny - pad_y, maxy + pad_y
-    ax.set_xlim(view_minx, view_maxx)
-    ax.set_ylim(view_miny, view_maxy)
+    ax.set_xlim(minx, maxx)
+    ax.set_ylim(miny, maxy)
     ax.set_aspect("equal")
     ax.set_xticks([])
     ax.set_yticks([])
     _draw_legend(ax)
-    _draw_map_chrome(ax, view_minx, view_maxx, view_miny, view_maxy)
+    _draw_map_chrome(ax, minx, maxx, miny, maxy)
     for spine in ax.spines.values():
         spine.set_visible(True)
         spine.set_color("#333333")
@@ -1526,25 +1563,18 @@ def _render_with_basemap(stations: list[dict[str, Any]], title: str, basemap: di
 def _render_points_only(stations: list[dict[str, Any]], title: str) -> bytes:
     import matplotlib.pyplot as plt
 
-    lons = [float(s["lon"]) for s in stations]
-    lats = [float(s["lat"]) for s in stations]
-    minx, maxx = min(lons), max(lons)
-    miny, maxy = min(lats), max(lats)
-    span_x = max(maxx - minx, 0.08)
-    span_y = max(maxy - miny, 0.08)
+    minx, miny, maxx, maxy = _view_bounds_from_stations(stations, pad_frac=0.12)
     fig, ax = plt.subplots(1, 1, figsize=(11, 9.5))
     ax.set_facecolor("white")
     ax.set_title(title, fontsize=16, pad=16, fontproperties=cjk_font_properties(16))
-    _draw_stations(ax, stations, minx - span_x * 0.1, maxx + span_x * 0.1, miny - span_y * 0.1, maxy + span_y * 0.1)
-    view_minx, view_maxx = minx - span_x * 0.25, maxx + span_x * 0.25
-    view_miny, view_maxy = miny - span_y * 0.25, maxy + span_y * 0.25
-    ax.set_xlim(view_minx, view_maxx)
-    ax.set_ylim(view_miny, view_maxy)
+    _draw_stations(ax, stations, minx, maxx, miny, maxy)
+    ax.set_xlim(minx, maxx)
+    ax.set_ylim(miny, maxy)
     ax.set_aspect("equal", adjustable="box")
     ax.set_xticks([])
     ax.set_yticks([])
     _draw_legend(ax)
-    _draw_map_chrome(ax, view_minx, view_maxx, view_miny, view_maxy)
+    _draw_map_chrome(ax, minx, maxx, miny, maxy)
     for spine in ax.spines.values():
         spine.set_visible(True)
         spine.set_color("#333333")
@@ -1934,9 +1964,18 @@ def _render_with_rings(stations: list[dict[str, Any]], title: str, basemap: dict
             zorder=3,
             solid_capstyle="round",
         )
-    minx, miny, maxx, maxy = basemap["bounds"]
+    city_minx, city_miny, city_maxx, city_maxy = basemap["bounds"]
+    minx, miny, maxx, maxy = _view_bounds_from_stations(
+        stations,
+        fallback=(float(city_minx), float(city_miny), float(city_maxx), float(city_maxy)),
+    )
     lon_span = max(maxx - minx, 1e-6)
     lat_span = max(maxy - miny, 1e-6)
+    district_pts = [
+        (x, y, name)
+        for x, y, name in district_pts
+        if minx <= x <= maxx and miny <= y <= maxy
+    ]
     draft = _plan_station_labels(stations, minx, maxx, miny, maxy)
     placed_districts = _plan_district_labels(
         district_pts, lon_span, lat_span, occupied=_station_plan_boxes(draft)
@@ -1952,17 +1991,13 @@ def _render_with_rings(stations: list[dict[str, Any]], title: str, basemap: dict
     _draw_district_labels(ax, placed_districts)
     _draw_stations(ax, stations, minx, maxx, miny, maxy, plan=planned)
     ax.set_title(title, fontsize=16, pad=16, fontproperties=cjk_font_properties(16))
-    pad_x = (maxx - minx) * 0.035
-    pad_y = (maxy - miny) * 0.035
-    view_minx, view_maxx = minx - pad_x, maxx + pad_x
-    view_miny, view_maxy = miny - pad_y, maxy + pad_y
-    ax.set_xlim(view_minx, view_maxx)
-    ax.set_ylim(view_miny, view_maxy)
+    ax.set_xlim(minx, maxx)
+    ax.set_ylim(miny, maxy)
     ax.set_aspect("equal")
     ax.set_xticks([])
     ax.set_yticks([])
     _draw_legend(ax)
-    _draw_map_chrome(ax, view_minx, view_maxx, view_miny, view_maxy)
+    _draw_map_chrome(ax, minx, maxx, miny, maxy)
     for spine in ax.spines.values():
         spine.set_visible(True)
         spine.set_color("#333333")

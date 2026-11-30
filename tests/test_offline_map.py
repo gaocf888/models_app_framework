@@ -7,6 +7,7 @@ import pytest
 from app.analysis_agent.renderers.charts_extra import chart_from_config
 from app.analysis_agent.renderers.configured_viz import prepare_chapter_viz
 from app.analysis_agent.renderers.offline_map import (
+    _view_bounds_from_stations,
     display_station_name,
     fill_for_delta,
     stations_from_layer0_rows,
@@ -33,6 +34,19 @@ def test_display_station_name_inner_parens() -> None:
     assert display_station_name("F42(东坝)") == "东坝"
     assert display_station_name("回龙观") == "回龙观"
     assert display_station_name("") == ""
+
+
+def test_view_bounds_from_stations_crops_to_data() -> None:
+    stations = stations_from_layer0_rows(SAMPLE_ROWS)
+    # SAMPLE 有效站 lon∈[116.35,116.55]，不含越界点
+    minx, miny, maxx, maxy = _view_bounds_from_stations(stations, pad_frac=0.08)
+    assert minx < 116.35
+    assert maxx > 116.55
+    assert maxx - minx < 1.0  # 远小于全市经度跨度
+    assert maxy - miny < 1.0
+    # 无站回退全市 fallback
+    fb = (115.0, 39.0, 117.5, 41.0)
+    assert _view_bounds_from_stations([], fallback=fb) == fb
 
 
 def test_fill_for_delta_sign_matches_report() -> None:
