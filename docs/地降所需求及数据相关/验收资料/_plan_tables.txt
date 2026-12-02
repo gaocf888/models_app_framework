@@ -1,0 +1,66 @@
+=== TABLE 0 rows=12 cols=6 ===
+0: 项目名称： || 北京市地面沉降监测系统运行（2026年）—基于AI大模型的地面沉降数据智能分析与运维能力提升项目 || 北京市地面沉降监测系统运行（2026年）—基于AI大模型的地面沉降数据智能分析与运维能力提升项目 || 北京市地面沉降监测系统运行（2026年）—基于AI大模型的地面沉降数据智能分析与运维能力提升项目 || 北京市地面沉降监测系统运行（2026年）—基于AI大模型的地面沉降数据智能分析与运维能力提升项目 || 北京市地面沉降监测系统运行（2026年）—基于AI大模型的地面沉降数据智能分析与运维能力提升项目
+1: 委托单位： || 北京市地质环境监测所 || 北京市地质环境监测所 || 北京市地质环境监测所 || 北京市地质环境监测所 || 北京市地质环境监测所
+2: 工作周期： || 2026年7月7日—2026年12月31日 || 2026年7月7日—2026年12月31日 || 2026年7月7日—2026年12月31日 || 2026年7月7日—2026年12月31日 || 2026年7月7日—2026年12月31日
+3:  ||  ||  ||  ||  || 
+4:  ||  ||  ||  ||  || 
+5: 项目负责： || 党增博 || 党增博 || 党增博 || 党增博 || 党增博
+6: 项目技术负责： || 高超峰 || 高超峰 || 高超峰 || 高超峰 || 高超峰
+7: 报告编写： || 刘佳微 || 刘佳微 || 刘佳微 || 刘佳微 || 刘佳微
+8: 参加人员： || 李鹏 || 李鹏 || 李鹏 || 李鹏 || 李鹏
+9: 报告审查： || 胡进强 || 胡进强 || 胡进强 || 胡进强 || 胡进强
+10: 提交单位： || 北京深启科技有限公司 || 北京深启科技有限公司 || 北京深启科技有限公司 || 北京深启科技有限公司 || 北京深启科技有限公司
+11: 提交日期： || 2026年7月 || 2026年7月 || 2026年7月 || 2026年7月 || 2026年7月
+
+=== TABLE 1 rows=7 cols=3 ===
+0: 资源类别 || 已配置资源 || 本项目使用定位
+1: 处理器 || 双路CPU，单颗32核，主频≥2.0GHz，支持ARM/C86架构适配。 || 提供64核计算能力，承载应用服务、文档解析、数据处理、向量库、报表生成、监控与容器运行。
+2: 内存 || 128GB。 || 满足应用、缓存、向量检索、数据库、文档解析和5人并发场景；通过配额控制避免单任务挤占。
+3: 本地存储 || 600GB SAS×2；480GB SSD×2。 || 建议SSD用于操作系统、容器、模型配置与缓存；SAS用于数据库、向量索引、报告成果、日志和备份暂存。
+4: 存储接口 || HBA卡×2。 || 用于本地磁盘或后续外接存储接入；HBA本身不等同于硬RAID控制器，阵列能力需在实施前核验。
+5: 网络 || 万兆端口×2。 || 用于政务外网接入、跨区互通、备份或管理网络双链路冗余。
+6: AI加速卡 || Atlas 300I×4，兼容ARM/C86架构。 || 作为NPU推理资源池，承载大语言模型、向量嵌入、重排序、文档解析加速及批量报告任务。
+
+=== TABLE 2 rows=4 cols=2 ===
+0: 边界 || 说明
+1: 接入边界 || 外部调用经统一接口网关进入，执行服务鉴权与权限校验
+2: 应用—数据边界 || AI侧仅通过只读查询通道访问远程沉降监测业务库，不建立整库复制链路
+3: 推理边界 || 大模型与向量相关服务运行于受控推理资源池内，与业务数据源逻辑隔离
+
+=== TABLE 3 rows=9 cols=2 ===
+0: 部署数据对象 || 部署定位
+1: 地面沉降监测业务数据 || 不部署在AI服务器本地整库；作为远程只读数据源接入
+2: 业务元数据（Schema 等） || 在AI侧维护查询所需元数据/语义约束，用于NL2SQL
+3: 知识库文档与向量索引 || 本地部署检索与向量能力（如EasySearch），服务RAG
+4: 会话历史 || 热数据使用缓存中间件，冷数据归档至检索侧存储
+5: 报告模板与成果库 || 本地持久化报告蓝图与生成成果
+6: 审计与追踪日志 || 本地记录关键调用与分析过程
+7: Prompt配置化模板 || 随应用配置部署，支持场景化提示词治理
+8: 地面沉降监测业务数据 || 不部署在AI服务器本地整库；作为远程只读数据源接入
+
+=== TABLE 4 rows=9 cols=3 ===
+0: 类别 || 建议组件 || 部署要求
+1: 操作系统 || kylin V10 SP3 || 依据CPU架构选择安装包；关闭非必要服务，启用时间同步、审计、日志轮转和安全基线。
+2: 容器运行时 || Docker/Containerd+Ascend Docker Runtime。 || 所有应用服务采用容器部署；NPU设备以受控方式挂载到模型及应用容器。
+3: 模型服务 || MindIE Service/与设备兼容的官方推理服务。 || 提供统一HTTP接口、模型健康检查、并发队列和超时控制。
+4: 向量与检索服务 || EasySearch或等效国产化兼容向量及全文数据库；HNSW索引。 || 支持768维向量、混合检索、索引持久化、定期快照。
+5: 业务元数据 || PostgreSQL/国产兼容数据库。 || 存储用户会话、知识库元数据、模板配置、任务记录和审计索引。
+6: 缓存与队列 || Redis、任务队列服务。 || 用于会话短缓存、限流、异步报告任务和失败重试；设置TTL与容量上限。
+7: 文档与报告 || Office模板引擎、PDF转换组件、受控文件服务。 || 支持docx/PDF输出；模板和成果按版本归档。
+8: 运维监控 || Prometheus/监控代理、日志采集、NPU状态采集。 || 监控CPU、内存、磁盘、NPU、容器、接口、任务队列、数据库连接。
+
+image: http://schemas.openxmlformats.org/officeDocument/2006/relationships/image media/image1.png
+image: http://schemas.openxmlformats.org/officeDocument/2006/relationships/image media/image6.png
+image: http://schemas.openxmlformats.org/officeDocument/2006/relationships/image media/image11.png
+image: http://schemas.openxmlformats.org/officeDocument/2006/relationships/image media/image12.png
+image: http://schemas.openxmlformats.org/officeDocument/2006/relationships/image media/image5.png
+image: http://schemas.openxmlformats.org/officeDocument/2006/relationships/image media/image10.png
+image: http://schemas.openxmlformats.org/officeDocument/2006/relationships/image media/image9.png
+image: http://schemas.openxmlformats.org/officeDocument/2006/relationships/image media/image4.png
+image: http://schemas.openxmlformats.org/officeDocument/2006/relationships/image media/image8.png
+image: http://schemas.openxmlformats.org/officeDocument/2006/relationships/image media/image14.png
+image: http://schemas.openxmlformats.org/officeDocument/2006/relationships/image media/image3.png
+image: http://schemas.openxmlformats.org/officeDocument/2006/relationships/image media/image2.png
+image: http://schemas.openxmlformats.org/officeDocument/2006/relationships/image media/image7.png
+image: http://schemas.openxmlformats.org/officeDocument/2006/relationships/image media/image13.png
+total_images=14
