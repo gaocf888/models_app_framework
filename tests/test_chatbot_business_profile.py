@@ -244,7 +244,7 @@ def test_chatbot_retrieve_excludes_nl2sql_and_generation_texts(monkeypatch):
     assert "知识库暂无足够依据" not in p.insufficient_evidence_hint
     assert "通用专业知识" in p.insufficient_evidence_hint
     assert "燃烧优化" not in p.faq_soft_direct_authority
-    assert "通识补齐" in p.faq_soft_direct_authority or "2～3 句" in p.faq_soft_direct_authority
+    assert "通识补齐" in p.faq_soft_direct_authority or "自然段" in p.faq_soft_direct_authority
     assert "测点读数" in p.rag_snippet_granularity_forbid
 
 
@@ -305,7 +305,7 @@ def test_rag_snippet_block_boiler_loosened_wording(monkeypatch):
     p = get_chatbot_business_profile()
     assert "未注入检索知识片段" in p.insufficient_evidence_hint
     assert "知识库暂无足够依据" not in p.insufficient_evidence_hint
-    assert "通识补齐" in p.faq_soft_direct_authority or "2～3 句" in p.faq_soft_direct_authority
+    assert "通识补齐" in p.faq_soft_direct_authority or "自然段" in p.faq_soft_direct_authority
     text = format_rag_snippets_system_block(["[1] 过热器\n正文"])
     assert "知识库暂无足够依据" not in text
     assert "事实锚点" in text

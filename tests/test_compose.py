@@ -53,17 +53,29 @@ def test_daily_plain_monitoring_asks_districts_and_extremes() -> None:
     assert "大于0" in instruction or ">0" in instruction
 
 
-def test_weekly_monthly_key_area_uses_q_key_area() -> None:
-    for analysis_type in ("subsidence_weekly", "subsidence_monthly"):
-        spec = load_report_spec(analysis_type)
-        assert spec is not None
-        ch = next(c for c in spec.chapters if c.id == "key_area")
-        assert list(ch.source_item_ids) == ["q_key_area"]
-        plan_ids = {t["item_id"] for t in spec.plan_tasks}
-        assert "q_key_area" in plan_ids
-        assert "q_compress" in plan_ids
-        assert "q_layer0" in plan_ids
-        assert not any(t.get("id") == "t_key_area" for t in spec.tables)
+def test_weekly_hides_key_area_keeps_library() -> None:
+    weekly = load_report_spec("subsidence_weekly")
+    assert weekly is not None
+    assert [c.id for c in weekly.chapters] == [
+        "cover",
+        "station_ops",
+        "plain_monitoring",
+        "device_alert",
+    ]
+    assert "key_area" not in [c.id for c in weekly.chapters]
+    assert "q_key_area" not in {t["item_id"] for t in weekly.plan_tasks}
+
+
+def test_monthly_key_area_uses_q_key_area() -> None:
+    spec = load_report_spec("subsidence_monthly")
+    assert spec is not None
+    ch = next(c for c in spec.chapters if c.id == "key_area")
+    assert list(ch.source_item_ids) == ["q_key_area"]
+    plan_ids = {t["item_id"] for t in spec.plan_tasks}
+    assert "q_key_area" in plan_ids
+    assert "q_compress" in plan_ids
+    assert "q_layer0" in plan_ids
+    assert not any(t.get("id") == "t_key_area" for t in spec.tables)
 
 
 def test_monthly_compose_basics_no_plain_no_alert() -> None:

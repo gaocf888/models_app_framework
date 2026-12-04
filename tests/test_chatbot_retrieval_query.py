@@ -40,3 +40,5 @@ def test_format_rag_block_contains_short_confirm_rule():
     assert "宽泛问题" in block
     assert "事实锚点" in block
     assert "问句全覆盖" in block or "通识补齐" in block
+    assert "简短归纳" not in block
+    assert "充分说明" in block or "完整" in block

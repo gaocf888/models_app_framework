@@ -120,4 +120,5 @@ def test_soft_direct_blocked_by_anaphora_query_prefix():
 def test_snippets_for_llm_top_n_when_soft_direct():
     items = ["a", "b", "c"]
     assert snippets_for_llm_generation(items, soft_direct=True, snippet_top_n=1) == ["a"]
-    assert snippets_for_llm_generation(items, soft_direct=False, snippet_top_n=1) == ["a", "b", "c"]
+    assert snippets_for_llm_generation(items, soft_direct=True, snippet_top_n=2) == ["a", "b"]
+    assert snippets_for_llm_generation(items, soft_direct=False, snippet_top_n=2) == ["a", "b", "c"]
