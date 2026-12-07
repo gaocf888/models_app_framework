@@ -190,15 +190,25 @@ def display_device_name(physical: str, suffixes: tuple[str, ...]) -> str:
     return s
 
 
+def _time_nonempty_clause(table_alias: str, quoted_time_col: str) -> str:
+    """挡 NULL 与空串（'' / 纯空白），避免 CAST('' AS timestamp) 炸库。"""
+    ref = f"{table_alias}.{quoted_time_col}"
+    return f"{ref} IS NOT NULL AND btrim(({ref})::text) <> ''"
+
+
 def _time_expr(table_alias: str, quoted_time_col: str) -> str:
-    """caijishijian 是北京墙钟（0点/12点）。to_timestamp 返回 timestamptz，须再 ::timestamp 去掉时区，否则会变成 UTC 偏 8 小时。"""
+    """caijishijian 是北京墙钟（0点/12点）。to_timestamp 返回 timestamptz，须再 ::timestamp 去掉时区，否则会变成 UTC 偏 8 小时。
+
+    空串/空白先落成 NULL，再参与比较；勿走 CAST('' AS timestamp)。
+    """
     ref = f"{table_alias}.{quoted_time_col}"
     text = f"({ref})::text"
     parsed = f"to_timestamp({text}, 'YYYY/MM/DD HH24:MI:SS')"
     return (
-        f"(CASE WHEN {text} ~ '^[0-9]{{4}}/' "
-        f"THEN CAST({parsed} AS timestamp) "
-        f"ELSE CAST({ref} AS timestamp) END)"
+        f"(CASE "
+        f"WHEN btrim({text}) = '' THEN NULL "
+        f"WHEN {text} ~ '^[0-9]{{4}}/' THEN CAST({parsed} AS timestamp) "
+        f"ELSE CAST(NULLIF(btrim({text}), '') AS timestamp) END)"
     )
 
 
@@ -275,9 +285,10 @@ def build_calibrated_count_sql(table: str, time_col: str) -> tuple[str, dict[str
     qt = _quote_ident(table, kind="表名")
     qc = _quote_ident(time_col, kind="列名")
     expr = _time_expr("t", qc)
+    present = _time_nonempty_clause("t", qc)
     sql = (
         f"SELECT COUNT(*) AS total, MAX({expr}) AS latest "
-        f"FROM {qt} t WHERE t.{qc} IS NOT NULL"
+        f"FROM {qt} t WHERE {present}"
     )
     return sql, {}
 
@@ -293,6 +304,7 @@ def build_calibrated_page_sql(
     qt = _quote_ident(table, kind="表名")
     qc = _quote_ident(time_col, kind="列名")
     expr = _time_expr("t", qc)
+    present = _time_nonempty_clause("t", qc)
     selects = [f"{expr} AS data_time"]
     for physical, display in devices:
         selects.append(
@@ -300,7 +312,7 @@ def build_calibrated_page_sql(
         )
     sql = (
         f"SELECT {', '.join(selects)} FROM {qt} t "
-        f"WHERE t.{qc} IS NOT NULL "
+        f"WHERE {present} "
         f"ORDER BY data_time DESC NULLS LAST "
         f"LIMIT :limit OFFSET :offset"
     )

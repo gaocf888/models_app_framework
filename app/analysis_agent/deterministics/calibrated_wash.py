@@ -31,6 +31,7 @@ from app.data_query_agent.calibrated_browse import (
     _skip_columns,
     _suffixes,
     _time_expr,
+    _time_nonempty_clause,
     build_column_catalog_sql,
     load_calibrated_table_config,
     lookup_calibrated_table,
@@ -41,6 +42,42 @@ logger = get_logger(__name__)
 
 _CONCURRENCY = 8
 _UNKNOWN_AREAS = frozenset({"", "未知", "未知区", "None", "null"})
+
+# period_probe.has_paired 与 acquire.q_fcb_endpoints 共用一次全量扫表结果
+_CACHE_ROWS = "_calibrated_fcb_endpoints_cache"
+_CACHE_T_START = "_calibrated_fcb_endpoints_t_start"
+_CACHE_T_END = "_calibrated_fcb_endpoints_t_end"
+_CACHE_AREA = "_calibrated_fcb_endpoints_area"
+
+
+def _endpoints_cache_window(resolved: dict[str, Any]) -> tuple[str, str, str]:
+    return (
+        str(resolved.get("t_start") or ""),
+        str(resolved.get("t_end") or ""),
+        str(resolved.get("area") or ""),
+    )
+
+
+def _store_endpoints_cache(resolved: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    t_start, t_end, area = _endpoints_cache_window(resolved)
+    resolved[_CACHE_ROWS] = list(rows)
+    resolved[_CACHE_T_START] = t_start
+    resolved[_CACHE_T_END] = t_end
+    resolved[_CACHE_AREA] = area
+
+
+def _load_endpoints_cache(resolved: dict[str, Any]) -> list[dict[str, Any]] | None:
+    cache = resolved.get(_CACHE_ROWS)
+    if not isinstance(cache, list):
+        return None
+    t_start, t_end, area = _endpoints_cache_window(resolved)
+    if (
+        str(resolved.get(_CACHE_T_START) or "") == t_start
+        and str(resolved.get(_CACHE_T_END) or "") == t_end
+        and str(resolved.get(_CACHE_AREA) or "") == area
+    ):
+        return cache
+    return None
 
 
 def _bind_ts(value: Any, *, key: str) -> datetime:
@@ -154,6 +191,7 @@ async def _fetch_station_matrix(
     qt = _quote_ident(table)
     qc = _quote_ident(time_col)
     expr = _time_expr("t", qc)
+    present = _time_nonempty_clause("t", qc)
     selects = [f"{expr} AS data_time"]
     for physical, display in devices:
         selects.append(
@@ -161,7 +199,8 @@ async def _fetch_station_matrix(
         )
     sql = (
         f"SELECT {', '.join(selects)} FROM {qt} t "
-        f"WHERE t.{qc} IS NOT NULL "
+        f"WHERE {present} "
+        f"AND {expr} IS NOT NULL "
         f"AND {expr} >= :t_start AND {expr} < :t_end "
         f"ORDER BY data_time ASC NULLS LAST"
     )
@@ -323,7 +362,13 @@ async def calibrated_has_paired(
     resolved: dict[str, Any],
     executor: SQLExecutor,
 ) -> bool:
-    rows = await calibrated_fcb_endpoints(resolved=resolved, executor=executor, max_rows=1)
+    """探测窗内是否有成对端点；全量结果写入 resolved 供后续 acquire 复用。"""
+    cached = _load_endpoints_cache(resolved)
+    if cached is not None:
+        return bool(cached)
+    # max_rows=0：不截断，把完整列表缓存给 q_fcb_endpoints
+    rows = await calibrated_fcb_endpoints(resolved=resolved, executor=executor, max_rows=0)
+    _store_endpoints_cache(resolved, rows)
     return bool(rows)
 
 
@@ -352,9 +397,10 @@ async def calibrated_max_data_time_before(
             return None
         qt = _quote_ident(table)
         expr = _time_expr("t", qc)
+        present = _time_nonempty_clause("t", qc)
         sql = (
             f"SELECT MAX({expr}) AS max_data_time FROM {qt} t "
-            f"WHERE t.{qc} IS NOT NULL AND {expr} < :before"
+            f"WHERE {present} AND {expr} IS NOT NULL AND {expr} < :before"
         )
         async with sem:
             rows = await executor.execute(sql, {"before": before.replace(tzinfo=None)})
@@ -576,9 +622,22 @@ async def run_calibrated_sql_template(
         logger.info("calibrated sql empty (no wash tables) file=%s", name)
         return [], tag
     if name in {"fcb_period_endpoints.sql", "period_probe_paired.sql"}:
-        rows = await calibrated_fcb_endpoints(
-            resolved=resolved, executor=executor, max_rows=max_rows
-        )
+        cached = _load_endpoints_cache(resolved)
+        if cached is not None:
+            rows = list(cached)
+            tag = f"{tag}+cache"
+            logger.info(
+                "calibrated_fcb_endpoints cache hit rows=%s file=%s",
+                len(rows),
+                name,
+            )
+        else:
+            rows = await calibrated_fcb_endpoints(
+                resolved=resolved, executor=executor, max_rows=0
+            )
+            _store_endpoints_cache(resolved, rows)
+        if max_rows > 0:
+            rows = rows[:max_rows]
         if name == "period_probe_paired.sql":
             rows = rows[:1]
         return rows, tag

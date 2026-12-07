@@ -111,9 +111,24 @@ def test_calibrated_page_sql_quotes_hyphen_columns() -> None:
     assert "caijishijian" in sql
     assert "to_timestamp(" in sql.lower()
     assert "as timestamp" in sql.lower()
+    assert "btrim(" in sql.lower()
+    assert "<> ''" in sql
+    assert "THEN NULL" in sql.upper() or "then null" in sql.lower()
     assert "t_data_wash" not in sql.lower()
     assert params["limit"] == 20
     assert params["offset"] == 0
+
+
+def test_time_expr_rejects_empty_string() -> None:
+    from app.data_query_agent.calibrated_browse import _time_expr, _time_nonempty_clause
+
+    expr = _time_expr("t", '"caijishijian"')
+    assert "btrim(" in expr.lower()
+    assert "THEN NULL" in expr.upper() or "then null" in expr.lower()
+    assert "NULLIF" in expr.upper()
+    clause = _time_nonempty_clause("t", '"caijishijian"')
+    assert "IS NOT NULL" in clause.upper()
+    assert "<> ''" in clause
 
 
 @pytest.mark.asyncio
