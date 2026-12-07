@@ -556,9 +556,25 @@ class AnalysisAgentGraphRunner:
 
         parallel = self._orch._resolve_chapter_synth_parallel(opts)
         if parallel > 1:
-            await self._orch.run_chapter_pipeline(state)
-            for ev in list(state.pop("pending_events", []) or []):
+            chapter_queue: asyncio.Queue = asyncio.Queue()
+            state["_chapter_sse_queue"] = chapter_queue
+            task = asyncio.create_task(self._orch.run_chapter_pipeline(state))
+
+            async def _finish_queue() -> None:
+                try:
+                    await task
+                finally:
+                    await chapter_queue.put(None)
+
+            watcher = asyncio.create_task(_finish_queue())
+            while True:
+                ev = await chapter_queue.get()
+                if ev is None:
+                    break
                 yield ev
+            await watcher
+            if not task.cancelled() and task.exception() is not None:
+                raise task.exception()
         else:
             for idx in range(len(slots)):
                 if await self._orch._is_cancelled(state):

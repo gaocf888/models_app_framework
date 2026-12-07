@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -124,6 +125,74 @@ async def test_chapter_pipeline_serial_runs_all_chapters() -> None:
     assert orch.run_chapter_synthesize.await_count == 2
     assert orch.run_chapter_emit.call_count == 2
     assert out.get("trace", {}).get("chapter_synth_max_parallel") == 1
+
+
+@pytest.mark.asyncio
+async def test_chapter_pipeline_parallel_emits_in_slot_order() -> None:
+    """后章先合成完也先暂存，SSE/emit 仍按章节顺序。"""
+    orch = SlotOrchestrator(
+        hybrid_rag=MagicMock(),
+        nl2sql_service=MagicMock(),
+        llm_client=MagicMock(),
+    )
+    orch._cfg = AnalysisAgentConfig(chapter_synth_max_parallel=3, narrative_streaming=False)
+    emitted: list[int] = []
+    synth_done: list[int] = []
+
+    orch.run_chapter_prepare = MagicMock(side_effect=lambda s: s)  # type: ignore[method-assign]
+
+    async def _synth(s):
+        idx = int(s.get("slot_index") or 0)
+        if idx == 0:
+            await asyncio.sleep(0.05)
+        s["_last_slot_output"] = {
+            "slot_id": f"s{idx}",
+            "kind": "llm_section",
+            "title": f"T{idx}",
+            "markdown": f"body-{idx}",
+        }
+        s["_last_stream_chunks"] = [f"body-{idx}"]
+        synth_done.append(idx)
+        return s
+
+    def _emit(s):
+        idx = int(s.get("slot_index") or 0)
+        emitted.append(idx)
+        s.setdefault("pending_events", []).append({"event": "mark", "slot_index": idx})
+        s.setdefault("summary_parts", []).append(f"body-{idx}")
+        return s
+
+    orch.run_chapter_synthesize = AsyncMock(side_effect=_synth)  # type: ignore[method-assign]
+    orch.run_chapter_emit = MagicMock(side_effect=_emit)  # type: ignore[method-assign]
+
+    queue: asyncio.Queue = asyncio.Queue()
+    state = {
+        "ordered_slots": [
+            {"id": "s0", "kind": "llm_section", "title": "T0"},
+            {"id": "s1", "kind": "llm_section", "title": "T1"},
+            {"id": "s2", "kind": "llm_section", "title": "T2"},
+        ],
+        "slots_total": 3,
+        "slot_index": 0,
+        "options": {},
+        "trace": {},
+        "pending_events": [],
+        "summary_parts": [],
+        "_chapter_sse_queue": queue,
+    }
+    out = await orch.run_chapter_pipeline(state)  # type: ignore[arg-type]
+    assert synth_done[0] != 0 or synth_done.index(0) > 0
+    assert emitted == [0, 1, 2]
+    marks = []
+    while not queue.empty():
+        marks.append(queue.get_nowait())
+    assert [m["slot_index"] for m in marks] == [0, 1, 2]
+    assert out.get("summary_parts") == ["body-0", "body-1", "body-2"]
+    assert out.get("trace", {}).get("chapter_synth_max_parallel") == 3
+
+
+def test_chapter_synth_parallel_default_is_three() -> None:
+    assert AnalysisAgentConfig().chapter_synth_max_parallel == 3
 
 
 def test_result_status_label() -> None:

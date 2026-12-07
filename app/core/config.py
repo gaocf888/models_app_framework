@@ -775,8 +775,8 @@ class AnalysisAgentConfig:
     nl2sql_disable_qa_slot_replay: bool = True
     quality_profile: str = "light"  # light | strict_like
     enable_structured_sse_events: bool = True
-    # 章合成并行度（1=串行；emit 仍按章保序；上限 3）
-    chapter_synth_max_parallel: int = 1
+    # 章合成并行度（vLLM 限流；1=串行真流式；>1 缓冲合成并按章序流水 emit；上限 3）
+    chapter_synth_max_parallel: int = 3
     # memory | redis | elasticsearch/easysearch（生产默认见 APP_ENV→redis）
     trace_backend: str = "memory"
     trace_ttl_minutes: int = 1440
@@ -1751,7 +1751,7 @@ def _load_from_env() -> AppConfig:
         enable_structured_sse_events=os.getenv("ANALYSIS_AGENT_ENABLE_STRUCTURED_SSE", "true").lower() != "false",
         chapter_synth_max_parallel=max(
             1,
-            min(3, int(os.getenv("ANALYSIS_AGENT_CHAPTER_SYNTH_MAX_PARALLEL", "1"))),
+            min(3, int(os.getenv("ANALYSIS_AGENT_CHAPTER_SYNTH_MAX_PARALLEL", "3"))),
         ),
         trace_backend=(
             os.getenv("ANALYSIS_AGENT_TRACE_BACKEND", _aa_persist_default) or _aa_persist_default

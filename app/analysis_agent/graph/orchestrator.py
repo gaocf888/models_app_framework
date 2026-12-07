@@ -122,12 +122,46 @@ class SlotOrchestrator:
         if leftover:
             _append_events(state, leftover)
 
+    def _publish_chapter_events(
+        self, state: AnalysisAgentState, events: list[dict[str, Any]]
+    ) -> None:
+        """按章序推出 SSE：队列（fallback）或 stream_writer；都不重复留在 pending。"""
+        if not events:
+            return
+        queue = state.get("_chapter_sse_queue")
+        if queue is not None:
+            for ev in events:
+                queue.put_nowait(ev)
+            return
+        _append_events(state, events)
+        self._flush_pending_events_live(state)
+
+    def _emit_buffered_chapter(
+        self, state: AnalysisAgentState, idx: int, work: AnalysisAgentState
+    ) -> None:
+        """把已合成的一章按串行 emit 口径写入主 state 并立刻按序推出。不改正文。"""
+        state["slot_index"] = idx
+        state["_prepared_viz"] = work.get("_prepared_viz") or {}
+        state["_last_slot_output"] = work.get("_last_slot_output") or {}
+        state["_last_stream_chunks"] = list(work.get("_last_stream_chunks") or [])
+        state["_narrative_live_streamed"] = False
+        prep_events = [
+            ev
+            for ev in (work.get("pending_events") or [])
+            if ev.get("event")
+            in {"analysis_agent_table_payload", "analysis_agent_chart_payload"}
+        ]
+        if prep_events:
+            _append_events(state, prep_events)
+        self.run_chapter_emit(state)
+        self._publish_chapter_events(state, list(state.pop("pending_events", []) or []))
+
     async def run_chapter_pipeline(self, state: AnalysisAgentState) -> AnalysisAgentState:
         """
         按章 prepare → synthesize → emit。
 
-        - parallel=1：串行（真流式可用）
-        - parallel>1：有限并行合成（为保序 SSE，并行时关闭 live delta，合成后再顺序 emit）
+        - parallel=1：串行（真流式）
+        - parallel>1：有限并行合成（vLLM 限流）。后章先完成则暂存，按章节顺序流水 emit
         """
         total = int(state.get("slots_total") or len(state.get("ordered_slots") or []))
         if total <= 0:
@@ -156,72 +190,74 @@ class SlotOrchestrator:
                 self._flush_pending_events_live(state)
             return state
 
-        # 并行合成：每章独立 work state，避免竞态；并行时关闭 live delta，合成后按序 emit
         options = dict(state.get("options") or {})
         options["_force_buffered_synth"] = True
         sem = asyncio.Semaphore(parallel)
+        prepare_lock = asyncio.Lock()
         results: dict[int, AnalysisAgentState] = {}
+        ready: list[asyncio.Event] = [asyncio.Event() for _ in range(total)]
 
         async def _one(idx: int) -> None:
-            async with sem:
+            try:
+                async with sem:
+                    if state.get("abort_requested"):
+                        return
+                    if await self._is_cancelled(state):
+                        state["abort_requested"] = True
+                        state["error"] = "user_cancelled"
+                        return
+                    work: AnalysisAgentState = {
+                        "request_id": state.get("request_id"),
+                        "user_id": state.get("user_id"),
+                        "session_id": state.get("session_id"),
+                        "analysis_type": state.get("analysis_type"),
+                        "query": state.get("query"),
+                        "options": options,
+                        "ordered_slots": state.get("ordered_slots") or [],
+                        "slots_total": total,
+                        "slot_index": idx,
+                        "gathered_data": state.get("gathered_data") or {},
+                        "task_status": state.get("task_status") or {},
+                        "intent_context": list(state.get("intent_context") or []),
+                        "context_snippets": list(state.get("context_snippets") or []),
+                        "report_tables": list(state.get("report_tables") or []),
+                        "report_charts": list(state.get("report_charts") or []),
+                        "pending_events": [],
+                        "summary_parts": [],
+                        "slot_trace": [],
+                        "structured_report": {
+                            "sections": [],
+                            "tables": [],
+                            "charts": [],
+                            "suggestions": [],
+                        },
+                        "_cancel_checker": state.get("_cancel_checker"),
+                        "_stream_id": state.get("_stream_id"),
+                    }
+                    async with prepare_lock:
+                        self.run_chapter_prepare(work)
+                    await self.run_chapter_synthesize(work)
+                    if work.get("abort_requested"):
+                        state["abort_requested"] = True
+                        state["error"] = work.get("error")
+                    results[idx] = work
+            finally:
+                ready[idx].set()
+
+        producers = asyncio.gather(*(_one(i) for i in range(total)))
+        try:
+            next_idx = 0
+            while next_idx < total:
+                await ready[next_idx].wait()
                 if state.get("abort_requested"):
-                    return
-                if await self._is_cancelled(state):
-                    state["abort_requested"] = True
-                    state["error"] = "user_cancelled"
-                    return
-                work: AnalysisAgentState = {
-                    "request_id": state.get("request_id"),
-                    "user_id": state.get("user_id"),
-                    "session_id": state.get("session_id"),
-                    "analysis_type": state.get("analysis_type"),
-                    "query": state.get("query"),
-                    "options": options,
-                    "ordered_slots": state.get("ordered_slots") or [],
-                    "slots_total": total,
-                    "slot_index": idx,
-                    "gathered_data": state.get("gathered_data") or {},
-                    "task_status": state.get("task_status") or {},
-                    "intent_context": list(state.get("intent_context") or []),
-                    "context_snippets": list(state.get("context_snippets") or []),
-                    "report_tables": list(state.get("report_tables") or []),
-                    "report_charts": list(state.get("report_charts") or []),
-                    "pending_events": [],
-                    "summary_parts": [],
-                    "slot_trace": [],
-                    "structured_report": {"sections": [], "tables": [], "charts": [], "suggestions": []},
-                    "_cancel_checker": state.get("_cancel_checker"),
-                    "_stream_id": state.get("_stream_id"),
-                }
-                self.run_chapter_prepare(work)
-                await self.run_chapter_synthesize(work)
-                if work.get("abort_requested"):
-                    state["abort_requested"] = True
-                    state["error"] = work.get("error")
-                results[idx] = work
-
-        await asyncio.gather(*(_one(i) for i in range(total)))
-
-        for idx in range(total):
-            if state.get("abort_requested"):
-                break
-            work = results.get(idx)
-            if work is None:
-                continue
-            state["slot_index"] = idx
-            state["_prepared_viz"] = work.get("_prepared_viz") or {}
-            state["_last_slot_output"] = work.get("_last_slot_output") or {}
-            state["_last_stream_chunks"] = list(work.get("_last_stream_chunks") or [])
-            state["_narrative_live_streamed"] = False
-            prep_events = [
-                ev
-                for ev in (work.get("pending_events") or [])
-                if ev.get("event")
-                in {"analysis_agent_table_payload", "analysis_agent_chart_payload"}
-            ]
-            if prep_events:
-                _append_events(state, prep_events)
-            self.run_chapter_emit(state)
+                    break
+                work = results.get(next_idx)
+                if work is None:
+                    break
+                self._emit_buffered_chapter(state, next_idx, work)
+                next_idx += 1
+        finally:
+            await producers
         return state
 
     def current_slot(self, state: AnalysisAgentState) -> AnalysisAgentSlot:
