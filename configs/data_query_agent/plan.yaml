@@ -12,7 +12,11 @@ q_list:
     禁止计算或输出年度变化/周期变化列，除非上方 metric 已要求。
     {annual_block}
     {scope_block}
-    时间未指定则每台设备最新。ORDER BY ABS({core_column}) DESC, station_name。LIMIT {max_rows}。禁止查询其它 t_data_wash_* 表。
+    时间未指定则每台设备最新。
+    若用 PostgreSQL DISTINCT ON (station_name)：ORDER BY 必须且只能写 station_name, data_time DESC（满足 DISTINCT ON）；禁止再追加第二段 ORDER BY ABS(...)。
+    若需按 |{core_column}| 排序：先 DISTINCT ON 子查询取最新，外层再 ORDER BY ABS({core_column}) DESC。
+    无 DISTINCT ON 时才可直接 ORDER BY ABS({core_column}) DESC, station_name。
+    LIMIT {max_rows}。禁止查询其它 t_data_wash_* 表。禁止同一层出现两个 ORDER BY。
   station_period: |
     请只查询表 {table}（监测类型 {display_name}，library_id={library_id}），JOIN t_station ON {join_on}。
     {site_filter_hint}

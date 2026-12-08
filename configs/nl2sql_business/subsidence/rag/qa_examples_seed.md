@@ -27,6 +27,53 @@ ORDER BY f.project_name, f.data_time DESC
 
 ---
 
+## subsidence_daily · q1b · 日历日最新（孔隙水压力，单 ORDER BY）
+
+**问句**：请帮我查询 F40(大丰营) 11月28日最新的孔隙水压力监测数据。
+
+> 「某日最新」= **该日窗内**每 `station_name` 取 `data_time` 最大一行；保留日历谓词。  
+> `DISTINCT ON` 时 **只能一段** `ORDER BY station_name, data_time DESC`；禁止再追加 `ORDER BY ABS(...)`。
+
+```sql
+SELECT DISTINCT ON (k.station_name)
+  k.station_name AS device_name, k.project_name, s.area, k.pressure, k.data_time
+FROM t_data_wash_kxsylj AS k
+JOIN t_station AS s ON k.project_name = s.name
+WHERE k.project_name = 'F40(大丰营)'
+  AND k.data_time >= @t_start AND k.data_time < @t_end
+ORDER BY k.station_name, k.data_time DESC
+```
+
+若需按 `|pressure|` 排序，外包：
+
+```sql
+SELECT * FROM (
+  SELECT DISTINCT ON (k.station_name)
+    k.station_name AS device_name, k.pressure, k.data_time
+  FROM t_data_wash_kxsylj AS k
+  WHERE k.project_name = 'F40(大丰营)'
+    AND k.data_time >= @t_start AND k.data_time < @t_end
+  ORDER BY k.station_name, k.data_time DESC
+) snap
+ORDER BY ABS(snap.pressure) DESC NULLS LAST
+```
+
+---
+
+## subsidence_daily · q1c · 日起止区间时序
+
+**问句**：查询 2026年11月1日到2026年11月5日 F40(大丰营) 孔隙水压力时序。
+
+```sql
+SELECT k.station_name, k.data_time, k.pressure
+FROM t_data_wash_kxsylj AS k
+WHERE k.project_name = 'F40(大丰营)'
+  AND k.data_time >= @t_start AND k.data_time < @t_end
+ORDER BY k.station_name, k.data_time
+```
+
+---
+
 ## subsidence_daily · q2 · 当日行政区汇总
 
 **问句**：昨日按行政区汇总监测站点数与 total_settle 水平。

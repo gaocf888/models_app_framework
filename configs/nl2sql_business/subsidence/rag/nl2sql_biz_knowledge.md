@@ -116,7 +116,13 @@
 | **上周** | 上一自然周 | `@t_start = date_trunc('week', CURRENT_DATE)::date - INTERVAL '7 days'`<br>`@t_end = date_trunc('week', CURRENT_DATE)::date` |
 | **本月 / 这个月** | 自然月 | `date_trunc('month', CURRENT_DATE)::date` ～ `+ INTERVAL '1 month'` |
 | **上月 / 上个月** | 上一自然月 | 上月月初 ～ 本月月初 |
-| **本季度 / 这个季度** | 自然季度 | 季初 ～ 季初 + 3 months |
+| **11月份 / 2026年11月** | 指定自然月 | `make_date(年, 月, 1)` ～ 次月月初 |
+| **11月到12月 / 2026年11月至2026年12月** | 月起止区间 | 起始月月初 ～ 终止月次月月初 |
+| **本季度 / 这个季度 / 上季度 / 第N季度** | 自然季度 | 季初 ～ 季初 + 3 months（或上季/指定季） |
+| **2026年11月28日 / 2026-11-28** | 绝对日历日 | `@t_start = '2026-11-28'::timestamp`<br>`@t_end = @t_start + INTERVAL '1 day'` |
+| **11月28日**（无年） | 当年该月日 | `make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 11, 28)` ～ `+ 1 day` |
+| **2026年11月1日到2026年11月5日** | 日起止区间 | 起日 00:00 ～ 止日次日 00:00（半开） |
+| **某日最新 / 11月28日最新** | **该日窗内**每监测设备 `data_time` 最大一行 | 保留日历日窗 + `DISTINCT ON (station_name) … ORDER BY station_name, data_time DESC`（**仅一段 ORDER BY**） |
 | **近 N 天 / 最近 N 天** | **滚动**近 N 天 | `NOW() - INTERVAL 'N days'` ～ `NOW()` |
 | **近一周 / 最近一周 / 近7天** | **滚动**近 7 天（≠本周） | `NOW() - INTERVAL '7 days'` ～ `NOW()` |
 | **近期 / 最近**（无 N 天/周/月） | **默认滚动近 7 天**（与近一周同口径） | `NOW() - INTERVAL '7 days'` ～ `NOW()` |
@@ -126,7 +132,9 @@
 
 - **「本周」≠「近一周」**：本周必须用自然周起止；**禁止**用 `CURRENT_DATE - INTERVAL '7 days'`（或等价滚动 7 天）代替「本周」。
 - `INTERVAL '7 days'` 仅适用于「近一周 / 最近一周 / 近7天 / 近期 / 最近」等**滚动窗**说法，或作为方言语法示例，**不得**默认映射到「本周」。
-- 程序侧若已解析出 `this_week` / `last_week` / `this_month` / `recent_7_days` 等 tag，生成 SQL 须与 tag 一致，勿自行改写成昨日快照。
+- 程序侧若已解析出 `this_week` / `last_week` / `this_month` / `recent_7_days` / `day_cur_*` / `day_range_*` 等 tag，生成 SQL 须与 tag 一致，勿自行改写成昨日快照或 `EXTRACT(DAY)−N` 瞎算日窗。
+- **「某日最新」≠ 无日历边界的「全历史每站最新」**：必须保留该日 `data_time` 半开窗。
+- **禁止双 `ORDER BY`**：`DISTINCT ON (g)` 时顶层只能 `ORDER BY g, data_time DESC`；若还要按 `|指标|` 排序，外包一层子查询再 `ORDER BY ABS(...)`。
 
 ## 周期沉降 SQL 禁令
 

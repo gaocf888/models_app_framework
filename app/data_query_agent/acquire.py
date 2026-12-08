@@ -93,11 +93,32 @@ def _time_tag(scope: ScopeIntentResult) -> str:
 
 
 def is_period_time(scope: ScopeIntentResult) -> bool:
-    """区间时间窗（本月/本周/近N天等）为 True；今天/昨天/每站最新等快照口径为 False。"""
+    """区间时间窗（本月/本周/近N天/日起止/月起止等）为 True；单日快照/每站最新为 False。"""
     tag = _time_tag(scope)
-    if tag in _SNAPSHOT_TIME_TAGS or tag.startswith("day_"):
+    if tag in _SNAPSHOT_TIME_TAGS:
+        return False
+    # 多日区间：走周期 Δ 确定性路径
+    if tag.startswith("day_range_") or tag.startswith("month_range_"):
+        return True
+    # 单日历日：非周期
+    if tag.startswith("day_"):
         return False
     return bool(tag)
+
+
+def is_calendar_day_time(scope: ScopeIntentResult) -> bool:
+    """单日日历窗（11月28日 / 今天 / day_cur_*）：日内每设备最新快照。"""
+    tag = _time_tag(scope)
+    if tag.startswith("day_range_"):
+        return False
+    if tag.startswith("day_"):
+        return True
+    return tag in {
+        "today",
+        "yesterday",
+        "day_before_yesterday",
+        "three_days_ago",
+    }
 
 
 def wants_annual_column(scope: ScopeIntentResult, query: str = "") -> bool:
@@ -474,12 +495,38 @@ async def _query_one(
                 exc_info=True,
             )
             # fall through → 下方模板问句 + forced_tables LLM 路径
-    # HUD 时序 + 区间时间：优先确定性 SQL（站原始点 / 区市日均）；失败再 LLM。
-    if plan_item_id == "q_hud_series" and _is_period_time(scope) and grain in (
-        "station",
-        "station_series",
-        "district",
-        "city",
+    # 站点 + 日历日：日内每设备最新一行（避免 LLM 双 ORDER BY / 错误日窗）。
+    if plan_item_id == "q_list" and grain == "station" and is_calendar_day_time(scope):
+        try:
+            from app.data_query_agent.day_snapshot_sql import fetch_day_snapshot_list
+
+            sql, rows = await fetch_day_snapshot_list(
+                library, scope, max_rows=max_rows
+            )
+            logger.info(
+                "data_query_agent day snapshot deterministic library=%s rows=%s",
+                library.id,
+                len(rows),
+            )
+            return AcquireItemResult(plan_item_id=plan_item_id, ok=True, sql=sql, rows=rows)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "data_query_agent day_snapshot_fallback_llm library=%s err=%s",
+                library.id,
+                exc,
+                exc_info=True,
+            )
+            # fall through → LLM
+    # HUD 时序 + 区间/日历日：优先确定性 SQL（站原始点 / 区市日均）；失败再 LLM。
+    if (
+        plan_item_id == "q_hud_series"
+        and (_is_period_time(scope) or is_calendar_day_time(scope))
+        and grain in (
+            "station",
+            "station_series",
+            "district",
+            "city",
+        )
     ):
         try:
             from app.data_query_agent.hud_series_sql import fetch_hud_series

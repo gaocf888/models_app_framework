@@ -1762,6 +1762,11 @@ class NL2SQLChain:
                     if scrubbed != rewritten:
                         notes.append("scrub_mysql_weekday_for_postgres")
                         rewritten = scrubbed
+        # DISTINCT ON / 双 ORDER BY：合并为单一顶层 ORDER BY（ABS 可外包）
+        from app.nl2sql.order_by_hygiene import merge_duplicate_order_by
+
+        rewritten, ob_notes = merge_duplicate_order_by(rewritten)
+        notes.extend(ob_notes)
         rewritten, gc_notes = self._rewrite_group_concat_utf8_safe(rewritten, plan_item_id=plan_item_id)
         notes.extend(gc_notes)
         rewritten, scope_notes = self._rewrite_entity_scope_literals(
@@ -2106,6 +2111,15 @@ class NL2SQLChain:
             tag=tag,
         )
         notes.extend(ds_notes)
+        # 强制对齐：替换 time 列上任意 RHS（含 DATE(CONCAT)/EXTRACT 瞎算），统一半开窗
+        rewritten, force_notes = self._force_align_time_column_window(
+            rewritten,
+            start_expr=start_expr,
+            end_expr=end_expr,
+            tag=tag,
+            is_time_col=_is_time_col,
+        )
+        notes.extend(force_notes)
         if not notes:
             col_hint = re.search(r"(?i)\b([a-zA-Z_][a-zA-Z0-9_\.]*)\b", rewritten)
             if col_hint:
@@ -2123,6 +2137,122 @@ class NL2SQLChain:
                     rewritten = f"{rewritten} WHERE {col} >= {start_expr} AND {col} < {end_expr}"
                 notes.append(f"dynamic_time_window_injected:{tag}")
         return rewritten, notes
+
+    @staticmethod
+    def _force_align_time_column_window(
+        sql: str,
+        *,
+        start_expr: str,
+        end_expr: str,
+        tag: str,
+        is_time_col,
+    ) -> tuple[str, list[str]]:
+        """把 data_time 等时间列上的比较谓词整段换成意图窗（字面量与表达式 RHS 均替换）。"""
+        notes: list[str] = []
+        s = sql or ""
+        if not s or not start_expr or not end_expr:
+            return s, notes
+
+        op_pat = re.compile(
+            r"(?is)\b([a-zA-Z_][a-zA-Z0-9_\.]*)\s*(>=|<=|<|>|=)\s*"
+        )
+        spans: list[tuple[int, int, str]] = []
+        for m in op_pat.finditer(s):
+            col = m.group(1)
+            if not is_time_col(col):
+                continue
+            # 跳过 EXTRACT(... FROM col) 内的 FROM 误匹配：左边须像比较左值
+            # 已由 \bcol\s*op 约束
+            rhs_start = m.end()
+            i = rhs_start
+            n = len(s)
+            depth = 0
+            quote: str | None = None
+            while i < n:
+                ch = s[i]
+                if quote == "'":
+                    if ch == "'" and i + 1 < n and s[i + 1] == "'":
+                        i += 2
+                        continue
+                    if ch == "'":
+                        quote = None
+                    i += 1
+                    continue
+                if quote in ('"', "`"):
+                    if ch == quote:
+                        quote = None
+                    i += 1
+                    continue
+                if ch in ("'", '"', "`"):
+                    quote = ch
+                    i += 1
+                    continue
+                if ch == "(":
+                    depth += 1
+                    i += 1
+                    continue
+                if ch == ")":
+                    if depth == 0:
+                        break
+                    depth -= 1
+                    i += 1
+                    continue
+                if depth == 0:
+                    # 谓词边界
+                    if re.match(r"(?is)\s+(AND|OR)\b", s[i:]):
+                        break
+                    if re.match(r"(?is)\s*(GROUP|ORDER|LIMIT|HAVING|UNION|;)\b", s[i:]):
+                        break
+                i += 1
+            rhs = s[rhs_start:i].strip()
+            # 已是意图窗则跳过（避免重复改写）
+            if rhs == start_expr.strip() or rhs == end_expr.strip():
+                continue
+            # 跳过绑定参数
+            if rhs.startswith(":"):
+                continue
+            spans.append((m.start(), i, col))
+
+        if not spans:
+            return s, notes
+
+        # 按列合并：删掉该列所有时间谓词，在第一处注入半开窗
+        by_col: dict[str, list[tuple[int, int]]] = {}
+        for a, b, col in spans:
+            by_col.setdefault(col, []).append((a, b))
+
+        # 从后往前删，避免偏移；每列在最早位置留下占位标记
+        pieces = list(s)
+        # 用字符串切片重建更稳
+        cuts: list[tuple[int, int, str | None]] = []  # start, end, replacement or None=delete
+        for col, ranges in by_col.items():
+            ranges_sorted = sorted(ranges, key=lambda x: x[0])
+            for idx, (a, b) in enumerate(ranges_sorted):
+                if idx == 0:
+                    cuts.append((a, b, f"{col} >= {start_expr} AND {col} < {end_expr}"))
+                else:
+                    cuts.append((a, b, None))
+            notes.append(f"dynamic_time_window_force:{tag}:{col}")
+
+        cuts.sort(key=lambda x: x[0], reverse=True)
+        out = s
+        for a, b, repl in cuts:
+            # 清理谓词两侧多余 AND
+            left = out[:a]
+            right = out[b:]
+            if repl is None:
+                # 删除：吃掉前后 AND/OR
+                right_m = re.match(r"(?is)\s+(AND|OR)\b\s*", right)
+                if right_m:
+                    right = right[right_m.end() :]
+                else:
+                    left_m = re.search(r"(?is)\s+(AND|OR)\s*$", left)
+                    if left_m:
+                        left = left[: left_m.start()]
+                out = left.rstrip() + ((" " + right.lstrip()) if right.lstrip() else right)
+            else:
+                out = left + repl + right
+        return out, notes
 
     @classmethod
     def _should_inject_time_upper_bound(cls, tag: str) -> bool:
@@ -2702,6 +2832,11 @@ class NL2SQLChain:
             return False, "MySQL-style INTERVAL n UNIT is forbidden in PostgreSQL; use INTERVAL 'n unit'"
         if re.search(r"\bQUALIFY\b", s, re.IGNORECASE):
             return False, "QUALIFY is forbidden in PostgreSQL; use ROW_NUMBER() subquery"
+        from app.nl2sql.order_by_hygiene import validate_single_top_level_order_by
+
+        ok_ob, reason_ob = validate_single_top_level_order_by(s)
+        if not ok_ob:
+            return False, reason_ob
         return True, None
 
     def _validate_tidb_dialect(self, sql: str) -> tuple[bool, str | None]:

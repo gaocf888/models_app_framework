@@ -363,6 +363,20 @@ class SQLValidator:
     _fenced_sql_pattern = re.compile(r"```(?:\w+)?\s*(.*?)\s*```", re.IGNORECASE | re.DOTALL)
     _table_ref_pattern = re.compile(r"\b(?:FROM|JOIN)\s+([`\"\[]?[a-zA-Z_][\w\.]*[`\"\]]?)", re.IGNORECASE)
     _qualified_col_pattern = re.compile(r"\b[a-zA-Z_][\w]*\.([a-zA-Z_][\w]*)\b")
+    # PG 里 EXTRACT/SUBSTRING/TRIM 等也用 FROM，不能当表引用
+    _FUNCS_USING_FROM_KEYWORD = frozenset(
+        {"extract", "substring", "substr", "trim", "overlay"}
+    )
+    # 日期时间关键字，绝不是物理表
+    _PSEUDO_TABLE_NAMES = frozenset(
+        {
+            "current_date",
+            "current_time",
+            "current_timestamp",
+            "localtime",
+            "localtimestamp",
+        }
+    )
     _keyword_blocklist = {
         "select",
         "from",
@@ -391,6 +405,44 @@ class SQLValidator:
         "end",
         "with",
     }
+
+    @classmethod
+    def _from_keyword_is_function_arg(cls, sql: str, from_idx: int) -> bool:
+        """``EXTRACT/SUBSTRING/TRIM(... FROM ...)`` 中的 FROM 不是表子句。"""
+        if not _starts_sql_word(sql, from_idx, "from"):
+            return False
+        i = from_idx - 1
+        depth = 0
+        while i >= 0:
+            ch = sql[i]
+            if ch == ")":
+                depth += 1
+            elif ch == "(":
+                if depth == 0:
+                    j = i - 1
+                    while j >= 0 and sql[j].isspace():
+                        j -= 1
+                    end = j + 1
+                    while j >= 0 and (sql[j].isalnum() or sql[j] == "_"):
+                        j -= 1
+                    return sql[j + 1 : end].lower() in cls._FUNCS_USING_FROM_KEYWORD
+                depth -= 1
+            i -= 1
+        return False
+
+    @classmethod
+    def extract_table_refs(cls, sql: str) -> list[str]:
+        """抽取 FROM/JOIN 物理表引用；跳过函数参数里的 FROM 与日期关键字。"""
+        refs: list[str] = []
+        for m in cls._table_ref_pattern.finditer(sql or ""):
+            if cls._from_keyword_is_function_arg(sql, m.start()):
+                continue
+            raw = m.group(1)
+            name = cls._canonical_identifier(raw)
+            if not name or name in cls._keyword_blocklist or name in cls._PSEUDO_TABLE_NAMES:
+                continue
+            refs.append(raw)
+        return refs
 
     @classmethod
     def normalize_sql(cls, sql: str) -> str:
@@ -536,7 +588,7 @@ class SQLValidator:
         if not s:
             return False, "empty sql"
 
-        raw_table_refs = self._table_ref_pattern.findall(s)
+        raw_table_refs = self.extract_table_refs(s)
         # 地降 PG：schema 白名单 + schema×表 组合（沉降表不可挂 om_result，反之亦然）
         schema_err = self._validate_schema_table_refs(raw_table_refs)
         if schema_err:
@@ -569,7 +621,11 @@ class SQLValidator:
         # CTE 别名（WITH name AS (...)）不是物理表：跳过 unknown tables，只校验真实基表
         cte_names = self.extract_cte_names(s)
         tables = {self._canonical_identifier(t) for t in raw_table_refs}
-        tables = {t for t in tables if t and t not in cte_names}
+        tables = {
+            t
+            for t in tables
+            if t and t not in cte_names and t not in self._PSEUDO_TABLE_NAMES
+        }
         allowed_tables_lower = {t.lower() for t in allowed_tables} if allowed_tables else set()
         if allowed_tables and tables:
             unknown_tables = sorted(t for t in tables if t.lower() not in allowed_tables_lower)

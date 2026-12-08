@@ -118,12 +118,15 @@ def adapt_mysql_time_expr_to_postgres(expr: str) -> str:
         flags=re.IGNORECASE,
     )
 
-    # DATE(CONCAT(YEAR(CURDATE()), '-MM-01')) → make_date(...)
+    # DATE(CONCAT(YEAR(CURDATE()), '-MM-01'|'-MM-DD')) → make_date(...)
     def _date_concat_year_month(m: re.Match[str]) -> str:
         month = int(m.group(1))
-        return f"make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, {month}, 1)"
+        day = int(m.group(2)) if m.lastindex and m.lastindex >= 2 and m.group(2) else 1
+        return f"make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, {month}, {day})"
 
     for pat in (
+        r"DATE\s*\(\s*CONCAT\s*\(\s*YEAR\s*\(\s*CURDATE\s*\(\s*\)\s*\)\s*,\s*'-(\d{2})-(\d{2})'\s*\)\s*\)",
+        r"DATE\s*\(\s*CONCAT\s*\(\s*EXTRACT\(YEAR FROM CURRENT_DATE\)::int\s*,\s*'-(\d{2})-(\d{2})'\s*\)\s*\)",
         r"DATE\s*\(\s*CONCAT\s*\(\s*YEAR\s*\(\s*CURDATE\s*\(\s*\)\s*\)\s*,\s*'-(\d{2})-01'\s*\)\s*\)",
         r"DATE\s*\(\s*CONCAT\s*\(\s*EXTRACT\(YEAR FROM CURRENT_DATE\)::int\s*,\s*'-(\d{2})-01'\s*\)\s*\)",
     ):

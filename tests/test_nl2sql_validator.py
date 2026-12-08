@@ -233,3 +233,51 @@ def test_entity_rule_skips_when_question_has_no_keyword() -> None:
     ok, _ = check_entity_rules("查磨煤机", "SELECT * FROM t WHERE mill_name = '一号锅炉'", rules)
     assert ok
 
+
+def test_validate_identifiers_ignores_extract_from_current_date() -> None:
+    """EXTRACT(... FROM CURRENT_DATE) 不得误判为 unknown tables: current_date。"""
+    v = SQLValidator()
+    sql = (
+        "SELECT t_data_wash_kxsylj.station_name AS station_id, "
+        "t_data_wash_kxsylj.project_name AS project_name, "
+        "t_data_wash_kxsylj.station_name AS device_name, "
+        "t_data_wash_kxsylj.data_time, t_data_wash_kxsylj.pressure "
+        "FROM t_data_wash_kxsylj "
+        "JOIN t_station ON t_data_wash_kxsylj.project_name = t_station.name "
+        "WHERE t_data_wash_kxsylj.project_name = 'F35(张家务)' "
+        "AND t_station.area = '大兴区' "
+        "AND t_data_wash_kxsylj.data_time >= "
+        "DATE(CONCAT(EXTRACT(YEAR FROM CURRENT_DATE)::int, '-11-28')) "
+        "AND t_data_wash_kxsylj.data_time < "
+        "(DATE(CONCAT(EXTRACT(YEAR FROM CURRENT_DATE)::int, '-11-28')) "
+        "+ INTERVAL '1 day') "
+        "ORDER BY t_data_wash_kxsylj.station_name, t_data_wash_kxsylj.data_time"
+    )
+    refs = {SQLValidator._canonical_identifier(t) for t in v.extract_table_refs(sql)}
+    assert "current_date" not in refs
+    assert "t_data_wash_kxsylj" in refs
+    assert "t_station" in refs
+    ok, reason = v.validate_identifiers(
+        sql,
+        allowed_tables={"t_data_wash_kxsylj", "t_station"},
+        allowed_columns={
+            "station_name",
+            "project_name",
+            "data_time",
+            "pressure",
+            "name",
+            "area",
+        },
+    )
+    assert ok, reason
+
+
+def test_extract_table_refs_skips_substring_from() -> None:
+    v = SQLValidator()
+    sql = (
+        "SELECT SUBSTRING(station_name FROM 1 FOR 2) AS prefix, pressure "
+        "FROM t_data_wash_kxsylj"
+    )
+    refs = [SQLValidator._canonical_identifier(t) for t in v.extract_table_refs(sql)]
+    assert refs == ["t_data_wash_kxsylj"]
+

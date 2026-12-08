@@ -49,6 +49,28 @@ _EXACT_DAY_YMD_RE = re.compile(
 _EXACT_DAY_ISO_RE = re.compile(
     r"(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?!\d)"
 )
+# 日起止：2026年11月1日到2026年11月5日 / 2026-11-01~2026-11-05 / 至
+_DAY_RANGE_YMD_RE = re.compile(
+    r"(20\d{2})年(0?[1-9]|1[0-2])月(0?[1-9]|[12]\d|3[01])日"
+    r"\s*(?:到|至|—|–|-|~)\s*"
+    r"(20\d{2})年(0?[1-9]|1[0-2])月(0?[1-9]|[12]\d|3[01])日"
+)
+_DAY_RANGE_ISO_RE = re.compile(
+    r"(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])"
+    r"\s*(?:到|至|—|–|~)\s*"
+    r"(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])"
+)
+# 月起止：2026年11月至2026年12月 / 11月到12月
+_MONTH_RANGE_Y_RE = re.compile(
+    r"(20\d{2})年(0?[1-9]|1[0-2])月(?:份)?"
+    r"\s*(?:到|至|—|–|-|~)\s*"
+    r"(20\d{2})年(0?[1-9]|1[0-2])月(?:份)?"
+)
+_MONTH_RANGE_CUR_RE = re.compile(
+    r"(?<![0-9年])(0?[1-9]|1[0-2])月(?:份)?"
+    r"\s*(?:到|至|—|–|-|~)\s*"
+    r"(0?[1-9]|1[0-2])月(?:份)?(?![0-9日])"
+)
 _MONTH_ONLY_RE = re.compile(r"(?<![0-9年\-])(0?[1-9]|1[0-2])月(?:份)?(?![0-9日\-])")
 # 无四位年份的月日：6月25日、6/25、06-25、6.25（须在整月规则之前匹配）
 _MONTH_DAY_CN_RE = re.compile(
@@ -332,6 +354,55 @@ def _try_exact_day(q: str) -> tuple[str, str, str] | None:
     )
 
 
+def _try_day_range(q: str) -> tuple[str, str, str] | None:
+    m = _DAY_RANGE_YMD_RE.search(q)
+    if not m:
+        m = _DAY_RANGE_ISO_RE.search(q)
+    if not m:
+        return None
+    try:
+        d0 = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        d1 = date(int(m.group(4)), int(m.group(5)), int(m.group(6)))
+    except ValueError:
+        return None
+    if d1 < d0:
+        d0, d1 = d1, d0
+    next_d = d1 + timedelta(days=1)
+    return (
+        f"'{d0.isoformat()} 00:00:00'",
+        f"'{next_d.isoformat()} 00:00:00'",
+        f"day_range_{d0.year:04d}_{d0.month:02d}_{d0.day:02d}"
+        f"_{d1.year:04d}_{d1.month:02d}_{d1.day:02d}",
+    )
+
+
+def _try_month_range(q: str) -> tuple[str, str, str] | None:
+    m = _MONTH_RANGE_Y_RE.search(q)
+    if m:
+        y0, m0 = int(m.group(1)), int(m.group(2))
+        y1, m1 = int(m.group(3)), int(m.group(4))
+        if (y1, m1) < (y0, m0):
+            y0, m0, y1, m1 = y1, m1, y0, m0
+        end_y, end_m = (y1 + 1, 1) if m1 == 12 else (y1, m1 + 1)
+        return (
+            f"'{y0:04d}-{m0:02d}-01 00:00:00'",
+            f"'{end_y:04d}-{end_m:02d}-01 00:00:00'",
+            f"month_range_{y0:04d}_{m0:02d}_{y1:04d}_{m1:02d}",
+        )
+    m2 = _MONTH_RANGE_CUR_RE.search(q)
+    if not m2:
+        return None
+    m0, m1 = int(m2.group(1)), int(m2.group(2))
+    if m1 < m0:
+        m0, m1 = m1, m0
+    start = f"DATE(CONCAT(YEAR(CURDATE()), '-{m0:02d}-01'))"
+    if m1 == 12:
+        end = f"DATE(CONCAT(YEAR(CURDATE())+1, '-01-01'))"
+    else:
+        end = f"DATE(CONCAT(YEAR(CURDATE()), '-{m1 + 1:02d}-01'))"
+    return start, end, f"month_range_cur_{m0:02d}_{m1:02d}"
+
+
 def _valid_calendar_date(year: int, month: int, day: int) -> bool:
     try:
         date(year, month, day)
@@ -341,7 +412,7 @@ def _valid_calendar_date(year: int, month: int, day: int) -> bool:
 
 
 def _day_window_sql_cur_year(month: int, day: int) -> tuple[str, str, str]:
-    """无年份月日：永远取 YEAR(CURDATE())。"""
+    """无年份月日：永远取当年；PG 侧经 dialect 变为 make_date。"""
     start = f"DATE(CONCAT(YEAR(CURDATE()), '-{month:02d}-{day:02d}'))"
     end = f"DATE_ADD({start}, INTERVAL 1 DAY)"
     return start, end, f"day_cur_{month:02d}_{day:02d}"
@@ -509,6 +580,14 @@ def extract_time_window_from_question(question: str) -> tuple[str, str, str] | N
             "day_before_yesterday",
         )
 
+    day_range = _try_day_range(q)
+    if day_range:
+        return day_range
+
+    month_range = _try_month_range(q)
+    if month_range:
+        return month_range
+
     exact = _try_exact_day(q)
     if exact:
         return exact
@@ -673,7 +752,26 @@ def _tag_to_display_bounds(tag: str, ref: datetime) -> tuple[datetime, datetime]
         except ValueError:
             pass
 
-    if tag.startswith("day_"):
+    m_day_range = re.fullmatch(
+        r"day_range_(\d{4})_(\d{2})_(\d{2})_(\d{4})_(\d{2})_(\d{2})", tag
+    )
+    if m_day_range:
+        try:
+            d0 = date(
+                int(m_day_range.group(1)),
+                int(m_day_range.group(2)),
+                int(m_day_range.group(3)),
+            )
+            d1 = date(
+                int(m_day_range.group(4)),
+                int(m_day_range.group(5)),
+                int(m_day_range.group(6)),
+            )
+            return _day_start(d0), _day_end(d1)
+        except ValueError:
+            pass
+
+    if tag.startswith("day_") and not tag.startswith("day_range_"):
         parts = tag.split("_")
         if len(parts) >= 4 and parts[1].isdigit():
             try:
@@ -686,11 +784,28 @@ def _tag_to_display_bounds(tag: str, ref: datetime) -> tuple[datetime, datetime]
         mon = int(tag.split("_")[-1])
         return _month_bounds(d.year, mon)
 
+    m_month_range = re.fullmatch(
+        r"month_range_(\d{4})_(\d{2})_(\d{4})_(\d{2})", tag
+    )
+    if m_month_range:
+        y0, m0 = int(m_month_range.group(1)), int(m_month_range.group(2))
+        y1, m1 = int(m_month_range.group(3)), int(m_month_range.group(4))
+        start_dt, _ = _month_bounds(y0, m0)
+        _, end_dt = _month_bounds(y1, m1)
+        return start_dt, end_dt
+
+    m_month_range_cur = re.fullmatch(r"month_range_cur_(\d{2})_(\d{2})", tag)
+    if m_month_range_cur:
+        m0, m1 = int(m_month_range_cur.group(1)), int(m_month_range_cur.group(2))
+        start_dt, _ = _month_bounds(d.year, m0)
+        _, end_dt = _month_bounds(d.year, m1)
+        return start_dt, end_dt
+
     if tag.startswith("year_"):
         y = int(tag.split("_", 1)[1])
         return _day_start(date(y, 1, 1)), _day_end(date(y, 12, 31))
 
-    if tag.startswith("month_"):
+    if tag.startswith("month_") and not tag.startswith("month_range"):
         parts = tag.split("_")
         if len(parts) >= 3:
             y, mon = int(parts[1]), int(parts[2])
