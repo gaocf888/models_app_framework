@@ -93,7 +93,7 @@ def test_chapter_synth_parallel_config_clamped() -> None:
     )
     orch._cfg = AnalysisAgentConfig(chapter_synth_max_parallel=1)
     assert orch._resolve_chapter_synth_parallel({}) == 1
-    assert orch._resolve_chapter_synth_parallel({"chapter_synth_max_parallel": 9}) == 4
+    assert orch._resolve_chapter_synth_parallel({"chapter_synth_max_parallel": 9}) == 5
     assert orch._resolve_chapter_synth_parallel({"chapter_synth_max_parallel": 0}) == 1
 
 
@@ -135,7 +135,7 @@ async def test_chapter_pipeline_parallel_emits_in_slot_order() -> None:
         nl2sql_service=MagicMock(),
         llm_client=MagicMock(),
     )
-    orch._cfg = AnalysisAgentConfig(chapter_synth_max_parallel=4, narrative_streaming=False)
+    orch._cfg = AnalysisAgentConfig(chapter_synth_max_parallel=5, narrative_streaming=False)
     emitted: list[int] = []
     synth_done: list[int] = []
 
@@ -188,11 +188,11 @@ async def test_chapter_pipeline_parallel_emits_in_slot_order() -> None:
         marks.append(queue.get_nowait())
     assert [m["slot_index"] for m in marks] == [0, 1, 2]
     assert out.get("summary_parts") == ["body-0", "body-1", "body-2"]
-    assert out.get("trace", {}).get("chapter_synth_max_parallel") == 4
+    assert out.get("trace", {}).get("chapter_synth_max_parallel") == 5
 
 
-def test_chapter_synth_parallel_default_is_four() -> None:
-    assert AnalysisAgentConfig().chapter_synth_max_parallel == 4
+def test_chapter_synth_parallel_default_is_five() -> None:
+    assert AnalysisAgentConfig().chapter_synth_max_parallel == 5
 
 
 def test_result_status_label() -> None:
