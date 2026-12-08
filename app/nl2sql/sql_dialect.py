@@ -158,64 +158,81 @@ def adapt_mysql_time_expr_to_postgres(expr: str) -> str:
     for pat in _quarter_patterns:
         out = re.sub(pat, _this_quarter_start, out, flags=re.IGNORECASE)
 
-    # DATE_SUB(expr, INTERVAL n UNIT)
-    def _date_sub(m: re.Match[str]) -> str:
-        inner = m.group(1).strip()
-        n = m.group(2)
-        unit = m.group(3).lower()
-        unit_map = {
-            "day": "day",
-            "days": "days",
-            "week": "week",
-            "weeks": "weeks",
-            "month": "month",
-            "months": "months",
-            "year": "year",
-            "years": "years",
-            "hour": "hour",
-            "hours": "hours",
-            "minute": "minute",
-            "minutes": "minutes",
-        }
-        pg_unit = unit_map.get(unit, unit)
-        return f"({adapt_mysql_time_expr_to_postgres(inner)} - INTERVAL '{n} {pg_unit}')"
-
-    out = re.sub(
-        r"DATE_SUB\(([^,]+),\s*INTERVAL\s+(\d+)\s+(\w+)\)",
-        _date_sub,
-        out,
-        flags=re.IGNORECASE,
-    )
-
-    def _date_add(m: re.Match[str]) -> str:
-        inner = m.group(1).strip()
-        n = m.group(2)
-        unit = m.group(3).lower()
-        unit_map = {
-            "day": "day",
-            "days": "days",
-            "week": "week",
-            "weeks": "weeks",
-            "month": "month",
-            "months": "months",
-            "year": "year",
-            "years": "years",
-            "hour": "hour",
-            "hours": "hours",
-            "minute": "minute",
-            "minutes": "minutes",
-        }
-        pg_unit = unit_map.get(unit, unit)
-        return f"({adapt_mysql_time_expr_to_postgres(inner)} + INTERVAL '{n} {pg_unit}')"
-
-    out = re.sub(
-        r"DATE_ADD\(([^,]+),\s*INTERVAL\s+(\d+)\s+(\w+)\)",
-        _date_add,
-        out,
-        flags=re.IGNORECASE,
-    )
+    # DATE_SUB/DATE_ADD(expr, INTERVAL n UNIT)；expr 可含嵌套括号（如 date_trunc('week', ...)）
+    out = _rewrite_date_arith_calls(out, fn="DATE_SUB", op="-")
+    out = _rewrite_date_arith_calls(out, fn="DATE_ADD", op="+")
 
     out = re.sub(r"\bDATE\s*\(\s*'([^']+)'\s*\)", r"'\1'::date", out, flags=re.IGNORECASE)
+    return out
+
+
+_UNIT_MAP = {
+    "day": "day",
+    "days": "days",
+    "week": "week",
+    "weeks": "weeks",
+    "month": "month",
+    "months": "months",
+    "year": "year",
+    "years": "years",
+    "hour": "hour",
+    "hours": "hours",
+    "minute": "minute",
+    "minutes": "minutes",
+}
+
+
+def _rewrite_date_arith_calls(sql: str, *, fn: str, op: str) -> str:
+    """把 DATE_SUB/DATE_ADD 改成 PG 算术；首参支持嵌套括号（避免 [^,]+ 截断）。"""
+    token = fn.upper()
+    out = sql
+    needle = token.lower() + "("
+    # 反复扫描直至无更多可改写调用
+    for _ in range(32):
+        low = out.lower()
+        idx = low.find(needle)
+        found = False
+        while idx >= 0:
+            start_args = idx + len(needle)
+            depth = 1
+            i = start_args
+            while i < len(out) and depth > 0:
+                ch = out[i]
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                i += 1
+            if depth != 0:
+                break
+            end = i
+            inside = out[start_args : end - 1]
+            m = re.match(
+                r"^(.*),\s*INTERVAL\s+(\d+)\s+(\w+)\s*$",
+                inside,
+                flags=re.IGNORECASE | re.DOTALL,
+            )
+            if not m:
+                idx = low.find(needle, idx + 1)
+                continue
+            inner = m.group(1).strip()
+            n = m.group(2)
+            unit = m.group(3).lower()
+            pg_unit = _UNIT_MAP.get(unit, unit)
+            # 内层若仍含 DATE_*，先只做浅层 CURDATE 等替换，避免无界递归；
+            # 外层循环会继续吃掉残留 DATE_SUB。
+            inner_pg = inner
+            for old, new in _KNOWN_PG_REPLACEMENTS.items():
+                inner_pg = re.sub(re.escape(old), new, inner_pg, flags=re.IGNORECASE)
+            inner_pg = re.sub(
+                r"\bCURDATE\s*\(\s*\)", "CURRENT_DATE", inner_pg, flags=re.IGNORECASE
+            )
+            repl = f"({inner_pg} {op} INTERVAL '{n} {pg_unit}')"
+            out = out[:idx] + repl + out[end:]
+            found = True
+            break
+        if not found:
+            break
     return out
 
 

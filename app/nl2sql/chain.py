@@ -253,6 +253,9 @@ class NL2SQLChain:
                 if v is not None:
                     scope_literals[k] = v
         parsed_intent_dict = question_intent_to_dict(question_intent)
+        # 透传 HITL/查询台确认范围，供 HUD 等 rewrite 路径读取
+        if isinstance(confirmed_scope, dict) and confirmed_scope:
+            parsed_intent_dict["confirmed_scope"] = dict(confirmed_scope)
 
         semantic_binding_dict: dict[str, Any] | None = None
         linked_schema_dict: dict[str, Any] | None = None
@@ -1782,6 +1785,25 @@ class NL2SQLChain:
             sf = ops_safe_suggested_filters(sf)
             rewritten, ops_strip_notes = sanitize_ops_sql_settlement_artifacts(rewritten)
             notes.extend(ops_strip_notes)
+        # HUD 时序：禁止 layer0 强改写串站；单站 confirmed_scope 收紧 project 过滤
+        if (plan_item_id or "").strip() == "q_hud_series":
+            from app.nl2sql.suggested_filters_rewrite import (
+                sanitize_hud_series_suggested_filters,
+            )
+
+            conf_scope: dict[str, Any] | None = None
+            if isinstance(parsed_intent, dict):
+                raw_cs = parsed_intent.get("confirmed_scope")
+                if isinstance(raw_cs, dict):
+                    conf_scope = raw_cs
+            if conf_scope is None and scope_literals:
+                # scope_literals 可能只有 station_name / station_id
+                conf_scope = {
+                    k: scope_literals.get(k)
+                    for k in ("station_name", "station_id", "district", "area")
+                    if scope_literals.get(k) is not None
+                }
+            sf = sanitize_hud_series_suggested_filters(sf, confirmed_scope=conf_scope)
         rewritten, sf_notes = rewrite_sql_with_suggested_filters(
             rewritten,
             sf,

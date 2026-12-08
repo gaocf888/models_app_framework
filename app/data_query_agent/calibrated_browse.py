@@ -213,12 +213,10 @@ def _time_expr(table_alias: str, quoted_time_col: str) -> str:
 
 
 def _data_time_cell(value: Any) -> Any:
-    """监测时间按墙钟输出，不带 +00:00。"""
-    if isinstance(value, datetime):
-        if value.tzinfo is not None:
-            value = value.replace(tzinfo=None)
-        return value.strftime("%Y-%m-%dT%H:%M:%S")
-    return _cell(value)
+    """监测时间按墙钟输出，不带 +00:00 / ISO T。"""
+    from app.data_query_agent.display_time import format_display_temporal
+
+    return format_display_temporal(value)
 
 
 def _empty_matrix(

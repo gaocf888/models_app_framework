@@ -16,13 +16,17 @@ CITY_ENTITY_ID = "beijing"  # 全市 HUD 主键固定，不跟某站/某区走�
 
 
 def _cell(value: Any) -> Any:
+    from app.data_query_agent.display_time import format_display_temporal
+
     if isinstance(value, Decimal):
         try:
             return float(value)
         except Exception:  # noqa: BLE001
             return str(value)
     if isinstance(value, (datetime, date)):
-        return value.isoformat()
+        return format_display_temporal(value)
+    if isinstance(value, str):
+        return format_display_temporal(value)
     return value
 
 
@@ -144,7 +148,7 @@ def _index_series(
             key = _pick(nrow, ("station_id", "device_name", "station_name"))
         if key is None:
             continue
-        t = _pick(nrow, ("data_time", "t", "bucket"))
+        t = _cell(_pick(nrow, ("data_time", "t", "bucket")))
         bucket = series_full.setdefault(str(key), {})
         for mid in metric_ids:
             aliases = (mid, library.series_column, library.annual_source or "", "v", "avg_value")

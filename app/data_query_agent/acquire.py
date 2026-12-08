@@ -474,6 +474,35 @@ async def _query_one(
                 exc_info=True,
             )
             # fall through → 下方模板问句 + forced_tables LLM 路径
+    # HUD 时序 + 区间时间：优先确定性 SQL（站原始点 / 区市日均）；失败再 LLM。
+    if plan_item_id == "q_hud_series" and _is_period_time(scope) and grain in (
+        "station",
+        "station_series",
+        "district",
+        "city",
+    ):
+        try:
+            from app.data_query_agent.hud_series_sql import fetch_hud_series
+
+            sql, rows = await fetch_hud_series(
+                library, scope, grain=grain, max_rows=max_rows
+            )
+            logger.info(
+                "data_query_agent hud series deterministic library=%s grain=%s rows=%s",
+                library.id,
+                grain,
+                len(rows),
+            )
+            return AcquireItemResult(plan_item_id=plan_item_id, ok=True, sql=sql, rows=rows)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "data_query_agent hud_series_fallback_llm library=%s grain=%s err=%s",
+                library.id,
+                grain,
+                exc,
+                exc_info=True,
+            )
+            # fall through → LLM
     question = _render_question(
         plan_item_id=plan_item_id,
         grain=grain,
@@ -483,6 +512,18 @@ async def _query_one(
         query=query,
     )
     hint = _hint(library, scope, query=query)
+    if plan_item_id == "q_hud_series":
+        cs = scope.confirmed_scope or {}
+        site = str(cs.get("station_name") or cs.get("station_id") or "").strip()
+        lock = (
+            "【HUD硬约束】只输出时序点：data_time + 度量列原始值；"
+            "禁止窗末−窗初/周期差/相关子查询算 Δ；禁止 DATE_SUB（须用 CURRENT_DATE - INTERVAL）；"
+            "禁止把其它场地并入 project_name/station_name 过滤；"
+            "分层标按监测设备 station_name 各自出线，禁止只用层位0代表标一条曲线冒充全场。"
+        )
+        if site:
+            lock += f" 已确认站点必须为「{site}」，禁止替换或扩成 IN 多个场地。"
+        hint = f"{hint}\n{lock}".strip()
     req = NL2SQLQueryRequest(
         user_id=user_id,
         session_id=session_id,

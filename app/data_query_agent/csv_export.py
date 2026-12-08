@@ -19,6 +19,8 @@ _CSV_ENCODING = "gb18030"
 
 
 def _cell(value: Any) -> str:
+    from app.data_query_agent.display_time import format_display_temporal
+
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -28,8 +30,8 @@ def _cell(value: Any) -> str:
             return format(value, "f")
         except Exception:  # noqa: BLE001
             return str(value)
-    if isinstance(value, (datetime, date)):
-        return value.isoformat()
+    if isinstance(value, (datetime, date, str)):
+        return str(format_display_temporal(value))
     return str(value)
 
 

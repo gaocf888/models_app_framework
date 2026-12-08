@@ -66,13 +66,17 @@ class BrowseRequestError(ValueError):
 
 
 def _cell(value: Any) -> Any:
+    from app.data_query_agent.display_time import format_display_temporal
+
     if isinstance(value, Decimal):
         try:
             return float(value)
         except Exception:  # noqa: BLE001
             return str(value)
     if isinstance(value, (datetime, date)):
-        return value.isoformat()
+        return format_display_temporal(value)
+    if isinstance(value, str):
+        return format_display_temporal(value)
     return value
 
 

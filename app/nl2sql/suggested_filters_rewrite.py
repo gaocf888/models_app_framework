@@ -440,3 +440,58 @@ def suggested_filters_from_parsed_intent(parsed_intent: dict[str, Any] | None) -
         return []
     filters = linked.get("suggested_filters")
     return list(filters) if isinstance(filters, list) else []
+
+
+def sanitize_hud_series_suggested_filters(
+    filters: list[Any] | None,
+    *,
+    confirmed_scope: dict[str, Any] | None = None,
+) -> list[Any]:
+    """HUD 时序：去掉层位0代表标强改写；单站时把 project_name 收成已确认站点。"""
+    raw = list(filters or [])
+    site = ""
+    if isinstance(confirmed_scope, dict):
+        site = str(
+            confirmed_scope.get("station_name")
+            or confirmed_scope.get("station_id")
+            or ""
+        ).strip()
+
+    out: list[Any] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            out.append(item)
+            continue
+        source = str(item.get("source") or "").strip()
+        column = str(item.get("column") or "").strip().lower()
+        # 时序要全设备曲线，禁止 fcb_layer0 把过滤收成代表标（且常串到别站）
+        if source == "fcb_layer0":
+            continue
+        if site and column in {"project_name", "name", "station_name"} and source in {
+            "device_station_map",
+            "semantic",
+        }:
+            op = str(item.get("op") or "=").strip().lower()
+            value = item.get("value")
+            values: list[Any]
+            if op == "in" and isinstance(value, list):
+                values = [v for v in value if v is not None and str(v).strip() != ""]
+            elif value is None or str(value).strip() == "":
+                values = []
+            else:
+                values = [value]
+            # 已确认单站：只保留等于该站的值；若名单不含该站则强制改为该站
+            kept = [v for v in values if str(v).strip() == site]
+            if not kept:
+                kept = [site]
+            cloned = dict(item)
+            if len(kept) == 1:
+                cloned["op"] = "="
+                cloned["value"] = kept[0]
+            else:
+                cloned["op"] = "in"
+                cloned["value"] = kept
+            out.append(cloned)
+            continue
+        out.append(item)
+    return out

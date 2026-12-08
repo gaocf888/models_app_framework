@@ -84,10 +84,11 @@ def test_lookup_fcb_and_missing_dxswj_f42() -> None:
 
 def test_data_time_cell_keeps_beijing_wall_clock() -> None:
     naive = datetime(2026, 10, 1, 0, 0, 0)
-    assert _data_time_cell(naive) == "2026-10-01T00:00:00"
+    assert _data_time_cell(naive) == "2026-10-01 00:00:00"
     beijing = datetime(2026, 10, 1, 0, 0, 0, tzinfo=timezone(timedelta(hours=8)))
-    assert _data_time_cell(beijing) == "2026-10-01T00:00:00"
+    assert _data_time_cell(beijing) == "2026-10-01 00:00:00"
     assert "+00:00" not in str(_data_time_cell(beijing))
+    assert "T" not in str(_data_time_cell(naive))
 
 
 def test_display_device_name_normalizes_columns() -> None:
