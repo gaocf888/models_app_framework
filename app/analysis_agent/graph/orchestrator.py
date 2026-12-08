@@ -102,7 +102,7 @@ class SlotOrchestrator:
             n = int(raw)
         except (TypeError, ValueError):
             n = 1
-        return max(1, min(3, n))
+        return max(1, min(4, n))
 
     def _flush_pending_events_live(self, state: AnalysisAgentState) -> None:
         """LangGraph 单节点 chapter_pipeline 内：有 stream_writer 则即时推送，避免整管线结束才吐事件。"""
