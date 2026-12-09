@@ -52,6 +52,10 @@ def test_templates_fcb_jyb_gnss_no_null_placeholder() -> None:
             assert "末日值减去窗内最早值" not in q_list
         if lid == "gnss":
             assert "displacement_3d" in q_list
+        assert "F8(周村)" not in q_list
+        assert "F8-10" not in q_list
+        assert "F15-GNSS" not in q_list
+        assert "F33-气象站" not in q_list
 
 
 def test_templates_district_hud_is_area_avg() -> None:

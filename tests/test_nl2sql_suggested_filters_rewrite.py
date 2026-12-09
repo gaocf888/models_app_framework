@@ -250,3 +250,43 @@ def test_station_id_suggested_filter_ignored() -> None:
     out, notes = rewrite_sql_with_suggested_filters(sql, filters)
     assert "station_id" not in out.lower()
     assert not any("station_id" in n for n in notes if n.startswith("suggested_filter_"))
+
+
+def test_confirmed_site_strips_foreign_fcb_marks_from_cache_sql() -> None:
+    """sql_cache 命中后不得把 F8-10 与 F31(后辛房) AND 在一起。"""
+    sql = (
+        "SELECT DISTINCT ON (t_data_wash_fcb.station_name) t_data_wash_fcb.station_name "
+        "FROM t_data_wash_fcb JOIN t_station ON t_data_wash_fcb.project_name = t_station.name "
+        "WHERE t_station.area = '大兴区' "
+        "AND t_data_wash_fcb.project_name IN ('F31(后辛房)','F8(周村)') "
+        "AND t_data_wash_fcb.station_name IN ('F8-1','F8-10') "
+        "ORDER BY t_data_wash_fcb.station_name, t_data_wash_fcb.data_time DESC LIMIT 500"
+    )
+    filters = [
+        {
+            "table": "t_data_wash_fcb",
+            "column": "project_name",
+            "op": "in",
+            "value": ["F31(后辛房)", "F8(周村)"],
+            "source": "device_station_map",
+        },
+        {
+            "table": "t_data_wash_fcb",
+            "column": "station_name",
+            "op": "in",
+            "value": ["F8-1", "F8-10"],
+            "source": "fcb_layer0",
+        },
+    ]
+    out, notes = rewrite_sql_with_suggested_filters(
+        sql,
+        filters,
+        confirmed_scope={"station_name": "F31(后辛房)", "station_id": "F31(后辛房)"},
+    )
+    compact = out.replace(" ", "")
+    assert "F8(周村)" not in out
+    assert "F8-10" not in out
+    assert "F8-1" not in out
+    assert "F31(后辛房)" in out
+    assert "project_name='F31(后辛房)'" in compact or "project_name = 'F31(后辛房)'" in out
+    assert any("strip_foreign_fcb_mark" in n for n in notes)

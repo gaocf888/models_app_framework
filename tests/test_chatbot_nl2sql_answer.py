@@ -525,12 +525,12 @@ def test_analysis_prompt_version_and_col_priority_subsidence(monkeypatch: pytest
     )
     assert "禁止 SELECT project_name" in gnss_hint
     assert "北京地面沉降监测" in gnss_hint
-    assert "F15-GNSS" in gnss_hint
+    assert "Fxx-GNSS" in gnss_hint
     qxz_hint = _chatbot_sql_gen_extra_hint(
         "周村最新的气象站监测数据", grain="station", library_id="qxz"
     )
     assert "禁止 SELECT project_name" in qxz_hint
-    assert "F33-气象站" in qxz_hint
+    assert "Fxx-气象站" in qxz_hint
     period_hint = _chatbot_sql_gen_extra_hint(
         "望京本周的沉降量", grain="station", library_id="fcb", period_eligible=True
     )

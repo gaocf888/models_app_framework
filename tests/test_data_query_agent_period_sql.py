@@ -93,6 +93,24 @@ def test_period_sql_dxswj_elevation_only_query() -> None:
     assert "f.deep as v" not in low
 
 
+def test_period_sql_slash_day_range_uses_window() -> None:
+    lib = get_library_catalog().get("fcb")
+    assert lib is not None
+    from app.data_query_agent.acquire import is_period_time
+
+    scope = resolve_scope_intent(
+        "请帮我查询当前站点2026/10/05到2026/10/15的沉降量",
+        lib,
+        station_id="F31(后辛房)",
+    )
+    assert is_period_time(scope) is True
+    sql, params = build_period_list_sql(lib, scope, max_rows=50)
+    assert params["t_start"] == datetime(2026, 10, 5, 0, 0, 0)
+    assert params["t_end"] == datetime(2026, 10, 15, 23, 59, 59)
+    assert "t_data_wash_fcb" in sql.lower()
+    assert "row_number() over" in sql.lower()
+
+
 def test_period_sql_fcb_does_not_select_elevation() -> None:
     lib = get_library_catalog().get("fcb")
     assert lib is not None

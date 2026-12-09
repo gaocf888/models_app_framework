@@ -14,8 +14,8 @@ CHATBOT_NL2SQL_DEVICE_SNAPSHOT_HINT = """
 【智能客服·监测快照（本问强制）】
 「最新 / 监测数据」按监测设备一行一台取 data_time 最大行。
 SELECT 必须同时包含：
-1) project_name（监测站/场地，如 F8(周村)）
-2) 事实表 station_name（监测设备，如 K8-1、F8-10；禁止省略，禁止只输出场地名）
+1) project_name（监测站/场地，如 Fxx(场地名)）
+2) 事实表 station_name（监测设备，如 Kxx-1、Fxx-n；禁止省略，禁止只输出场地名）
 3) data_time 与物理监测值（孔隙水 pressure=孔压，禁止写成气压；地下水 deep=埋深）
 PostgreSQL：SELECT DISTINCT ON (station_name) … ORDER BY station_name, data_time DESC。
 禁止 DISTINCT ON (project_name) 并场。分层标快照禁止层位 0 代表标过滤。
@@ -24,7 +24,7 @@ PostgreSQL：SELECT DISTINCT ON (station_name) … ORDER BY station_name, data_t
 
 CHATBOT_NL2SQL_GNSS_QXZ_SNAPSHOT_HINT = """
 【智能客服·GNSS/气象站快照（本问强制）】
-监测站名称必须用事实表 station_name（如 F15-GNSS、F33-气象站、周村对应站码）。
+监测站名称必须用事实表 station_name（如 Fxx-GNSS、Fxx-气象站、站码形式）。
 禁止 SELECT project_name，禁止展示 project_name：该列是工程总名「北京地面沉降监测」，不能当站名、不能当过滤条件。
 禁止 DISTINCT ON (project_name) 或 WHERE project_name = …。
 SELECT：station_name, data_time, 物理监测值（气象含 temp/降水等）。

@@ -49,7 +49,10 @@ _EXACT_DAY_YMD_RE = re.compile(
 _EXACT_DAY_ISO_RE = re.compile(
     r"(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?!\d)"
 )
-# 日起止：2026年11月1日到2026年11月5日 / 2026-11-01~2026-11-05 / 至
+_EXACT_DAY_SLASH_RE = re.compile(
+    r"(20\d{2})/(1[0-2]|0?[1-9])/(3[01]|[12]\d|0?[1-9])(?![0-9])"
+)
+# 日起止：2026年11月1日到2026年11月5日 / 2026-11-01~2026-11-05 / 2026/10/05到2026/10/15
 _DAY_RANGE_YMD_RE = re.compile(
     r"(20\d{2})年(0?[1-9]|1[0-2])月(0?[1-9]|[12]\d|3[01])日"
     r"\s*(?:到|至|—|–|-|~)\s*"
@@ -59,6 +62,11 @@ _DAY_RANGE_ISO_RE = re.compile(
     r"(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])"
     r"\s*(?:到|至|—|–|~)\s*"
     r"(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])"
+)
+_DAY_RANGE_SLASH_RE = re.compile(
+    r"(20\d{2})/(1[0-2]|0?[1-9])/(3[01]|[12]\d|0?[1-9])(?![0-9])"
+    r"\s*(?:到|至|—|–|-|~)\s*"
+    r"(20\d{2})/(1[0-2]|0?[1-9])/(3[01]|[12]\d|0?[1-9])(?![0-9])"
 )
 # 月起止：2026年11月至2026年12月 / 11月到12月
 _MONTH_RANGE_Y_RE = re.compile(
@@ -340,6 +348,8 @@ def _try_exact_day(q: str) -> tuple[str, str, str] | None:
     if not m:
         m = _EXACT_DAY_ISO_RE.search(q)
     if not m:
+        m = _EXACT_DAY_SLASH_RE.search(q)
+    if not m:
         return None
     y, mon, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
     try:
@@ -358,6 +368,8 @@ def _try_day_range(q: str) -> tuple[str, str, str] | None:
     m = _DAY_RANGE_YMD_RE.search(q)
     if not m:
         m = _DAY_RANGE_ISO_RE.search(q)
+    if not m:
+        m = _DAY_RANGE_SLASH_RE.search(q)
     if not m:
         return None
     try:

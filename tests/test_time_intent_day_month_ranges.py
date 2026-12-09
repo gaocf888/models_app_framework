@@ -39,6 +39,17 @@ def test_day_range_cn_and_iso() -> None:
     assert w2 is not None
     assert w2[2] == "day_range_2026_11_01_2026_11_05"
 
+    w3 = extract_time_window_from_question(
+        "请帮我查询当前站点2026/10/05到2026/10/15的沉降量"
+    )
+    assert w3 is not None
+    assert w3[2] == "day_range_2026_10_05_2026_10_15"
+    assert w3[0] == "'2026-10-05 00:00:00'"
+    assert w3[1] == "'2026-10-16 00:00:00'"
+    w4 = extract_time_window_from_question("查询2026/10/05监测数据")
+    assert w4 is not None
+    assert w4[2] == "day_2026_10_05"
+
 
 def test_month_and_quarter_relative() -> None:
     assert extract_time_window_from_question("本月沉降")[2] == "this_month"

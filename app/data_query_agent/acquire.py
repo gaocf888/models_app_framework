@@ -170,13 +170,13 @@ def _site_filter_hint(library: LibraryDef) -> str:
     if device == "gnss":
         return (
             "GNSS 禁止用 project_name 过滤站点（该列是工程总名「北京地面沉降监测」）；"
-            "须用 station_name 等值匹配官方覆盖名单（与 yaml 站名一致，如 F15-GNSS、SLP01）。"
+            "须用 station_name 等值匹配官方覆盖名单（与 yaml 站名一致，如 Fxx-GNSS、站码形式）。"
         )
     if device == "qxz":
         return (
             "气象站禁止用 project_name 过滤站点（该列是工程总名「北京地面沉降监测」）；"
             "须按 station_name 中 '-' 前的站码对齐覆盖名单括号前站码"
-            "（F33-气象站 → F33，对应 yaml 的 F33(留士庄)）。"
+            "（Fxx-气象站 → Fxx，对应 yaml 的 Fxx(场地名)）。"
         )
     return "站点范围用 project_name 对齐官方覆盖名单；JOIN 事实表.project_name = t_station.name。"
 
@@ -324,11 +324,11 @@ def _identity_select(library: LibraryDef) -> str:
 def _identity_rule(library: LibraryDef) -> str:
     if _uses_project_name_site(library):
         return (
-            "监测站名称必须用事实表 project_name（如 F8(周村)），"
-            "监测设备必须用事实表 station_name AS device_name（如 K8-1 / F8-10）。"
+            "监测站名称必须用事实表 project_name（如 Fxx(场地名)），"
+            "监测设备必须用事实表 station_name AS device_name（如 Kxx-1 / Fxx-n）。"
             "禁止把 t_station.id 或场地名当成监测设备，禁止漏掉 device_name。"
         )
-    return "监测站名称用事实表 station_name（如 F15-GNSS、F33-气象站）。"
+    return "监测站名称用事实表 station_name（如 Fxx-GNSS、Fxx-气象站）。"
 
 
 def _is_fcb_library(library: LibraryDef) -> bool:

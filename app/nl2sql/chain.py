@@ -1790,29 +1790,23 @@ class NL2SQLChain:
             sf = ops_safe_suggested_filters(sf)
             rewritten, ops_strip_notes = sanitize_ops_sql_settlement_artifacts(rewritten)
             notes.extend(ops_strip_notes)
-        # HUD 时序：禁止 layer0 强改写串站；单站 confirmed_scope 收紧 project 过滤
-        if (plan_item_id or "").strip() == "q_hud_series":
-            from app.nl2sql.suggested_filters_rewrite import (
-                sanitize_hud_series_suggested_filters,
-            )
-
-            conf_scope: dict[str, Any] | None = None
-            if isinstance(parsed_intent, dict):
-                raw_cs = parsed_intent.get("confirmed_scope")
-                if isinstance(raw_cs, dict):
-                    conf_scope = raw_cs
-            if conf_scope is None and scope_literals:
-                # scope_literals 可能只有 station_name / station_id
-                conf_scope = {
-                    k: scope_literals.get(k)
-                    for k in ("station_name", "station_id", "district", "area")
-                    if scope_literals.get(k) is not None
-                }
-            sf = sanitize_hud_series_suggested_filters(sf, confirmed_scope=conf_scope)
+        conf_scope: dict[str, Any] | None = None
+        if isinstance(parsed_intent, dict):
+            raw_cs = parsed_intent.get("confirmed_scope")
+            if isinstance(raw_cs, dict):
+                conf_scope = raw_cs
+        if conf_scope is None and scope_literals:
+            conf_scope = {
+                k: scope_literals.get(k)
+                for k in ("station_name", "station_id", "district", "area")
+                if scope_literals.get(k) is not None
+            }
         rewritten, sf_notes = rewrite_sql_with_suggested_filters(
             rewritten,
             sf,
             question=question,
+            confirmed_scope=conf_scope,
+            drop_layer0=(plan_item_id or "").strip() == "q_hud_series",
         )
         notes.extend(sf_notes)
         # om_result：最新批次 max 钉在当前主表（SchemaLink primary 优先；所有 refine 路径共用）

@@ -30,6 +30,7 @@ _FORCE_COLUMNS = frozenset({"name", "project_name", "station_name", "area", "typ
 
 # 事实表清洗遗留联合主键列：生成 SQL 后一律剥掉过滤谓词
 _LEGACY_FACT_PK_COLUMNS = ("station_id", "data_id")
+_FCB_MARK_RE = re.compile(r"^[A-Za-z]+\d+-\d+[A-Za-z]*$")
 
 
 def _sql_string_literal(value: Any) -> str:
@@ -379,12 +380,151 @@ def strip_engineering_project_name_filters(sql: str) -> tuple[str, list[str]]:
     return rewritten, notes
 
 
+def _confirmed_site(confirmed_scope: dict[str, Any] | None) -> str:
+    if not isinstance(confirmed_scope, dict):
+        return ""
+    return str(
+        confirmed_scope.get("station_name")
+        or confirmed_scope.get("station_id")
+        or ""
+    ).strip()
+
+
+def _site_code(name: str) -> str:
+    from app.analysis_agent.deterministics.coverage import site_code
+
+    return site_code(name)
+
+
+def _filter_values(item: dict[str, Any]) -> list[Any]:
+    op = str(item.get("op") or "=").strip().lower()
+    value = item.get("value")
+    if op == "in" and isinstance(value, list):
+        return [v for v in value if v is not None and str(v).strip() != ""]
+    if value is None or str(value).strip() == "":
+        return []
+    return [value]
+
+
+def _clip_filter_to_site(item: dict[str, Any], site: str) -> dict[str, Any]:
+    values = _filter_values(item)
+    kept = [v for v in values if str(v).strip() == site]
+    if not kept:
+        kept = [site]
+    cloned = dict(item)
+    if len(kept) == 1:
+        cloned["op"] = "="
+        cloned["value"] = kept[0]
+    else:
+        cloned["op"] = "in"
+        cloned["value"] = kept
+    return cloned
+
+
+def sanitize_confirmed_site_suggested_filters(
+    filters: list[Any] | None,
+    *,
+    confirmed_scope: dict[str, Any] | None = None,
+    drop_layer0: bool = False,
+) -> list[Any]:
+    """单站锁场：project_name 收到已确认站点；层位0 标必须同站码，禁止串周村标到后辛房。"""
+    raw = list(filters or [])
+    site = _confirmed_site(confirmed_scope)
+    site_c = _site_code(site) if site else ""
+    out: list[Any] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            out.append(item)
+            continue
+        source = str(item.get("source") or "").strip()
+        column = str(item.get("column") or "").strip().lower()
+        if drop_layer0 and source == "fcb_layer0":
+            continue
+        if site and source == "fcb_layer0" and column == "station_name":
+            values = _filter_values(item)
+            kept = [
+                v
+                for v in values
+                if _site_code(str(v)) == site_c and site_c
+            ]
+            if not kept:
+                continue
+            cloned = dict(item)
+            if len(kept) == 1:
+                cloned["op"] = "="
+                cloned["value"] = kept[0]
+            else:
+                cloned["op"] = "in"
+                cloned["value"] = kept
+            out.append(cloned)
+            continue
+        if site and column in {"project_name", "name"} and source in {
+            "device_station_map",
+            "semantic",
+        }:
+            out.append(_clip_filter_to_site(item, site))
+            continue
+        if (
+            site
+            and drop_layer0
+            and column == "station_name"
+            and source in {"device_station_map", "semantic"}
+        ):
+            out.append(_clip_filter_to_site(item, site))
+            continue
+        out.append(item)
+    return out
+
+
+def _in_list_literals(sql: str, open_idx: int, close_idx: int) -> list[str]:
+    return re.findall(r"'([^']*)'", sql[open_idx : close_idx + 1])
+
+
+def strip_foreign_fcb_mark_predicates(
+    sql: str,
+    confirmed_scope: dict[str, Any] | None,
+) -> tuple[str, list[str]]:
+    """缓存 SQL 里别站的 F8-10 等代表标不得 AND 进当前站。"""
+    site = _confirmed_site(confirmed_scope)
+    site_c = _site_code(site) if site else ""
+    if not sql or not site_c:
+        return sql or "", []
+    rewritten = sql
+    notes: list[str] = []
+    while True:
+        in_re = re.compile(_COL_IN_RE_TMPL.format(col="station_name"))
+        m = in_re.search(rewritten)
+        if m:
+            open_idx = m.end() - 1
+            close_idx = _match_span_end_for_in(rewritten, open_idx)
+            if close_idx is not None:
+                values = _in_list_literals(rewritten, open_idx, close_idx)
+                markish = [v for v in values if _FCB_MARK_RE.match(str(v).strip())]
+                foreign = [v for v in markish if _site_code(v) != site_c]
+                if foreign:
+                    rewritten = _excise_predicate_span(rewritten, m.start(), close_idx + 1)
+                    notes.append("strip_foreign_fcb_mark:station_name")
+                    continue
+        eq_re = re.compile(_COL_EQ_RE_TMPL.format(col="station_name"))
+        m2 = eq_re.search(rewritten)
+        if m2:
+            val = str(m2.group(2) or "").strip()
+            if _FCB_MARK_RE.match(val) and _site_code(val) != site_c:
+                rewritten = _excise_predicate_span(rewritten, m2.start(), m2.end())
+                notes.append("strip_foreign_fcb_mark:station_name")
+                continue
+        break
+    return rewritten, notes
+
+
 def rewrite_sql_with_suggested_filters(
     sql: str,
     suggested_filters: list[Any] | None,
     *,
     question: str | None = None,
     prefer_layer0_over_coverage: bool | None = None,
+    confirmed_scope: dict[str, Any] | None = None,
+    drop_layer0: bool = False,
 ) -> tuple[str, list[str]]:
     """
     用 SchemaLink.suggested_filters 强制对齐 SQL 中的范围谓词。
@@ -402,6 +542,16 @@ def rewrite_sql_with_suggested_filters(
     notes.extend(join_notes)
     rewritten, strip_pn = strip_engineering_project_name_filters(rewritten)
     notes.extend(strip_pn)
+    if confirmed_scope:
+        suggested_filters = sanitize_confirmed_site_suggested_filters(
+            suggested_filters,
+            confirmed_scope=confirmed_scope,
+            drop_layer0=drop_layer0,
+        )
+        rewritten, mark_notes = strip_foreign_fcb_mark_predicates(
+            rewritten, confirmed_scope
+        )
+        notes.extend(mark_notes)
 
     if rewritten and suggested_filters:
         picked = _pick_filters(list(suggested_filters))
@@ -448,50 +598,8 @@ def sanitize_hud_series_suggested_filters(
     confirmed_scope: dict[str, Any] | None = None,
 ) -> list[Any]:
     """HUD 时序：去掉层位0代表标强改写；单站时把 project_name 收成已确认站点。"""
-    raw = list(filters or [])
-    site = ""
-    if isinstance(confirmed_scope, dict):
-        site = str(
-            confirmed_scope.get("station_name")
-            or confirmed_scope.get("station_id")
-            or ""
-        ).strip()
-
-    out: list[Any] = []
-    for item in raw:
-        if not isinstance(item, dict):
-            out.append(item)
-            continue
-        source = str(item.get("source") or "").strip()
-        column = str(item.get("column") or "").strip().lower()
-        # 时序要全设备曲线，禁止 fcb_layer0 把过滤收成代表标（且常串到别站）
-        if source == "fcb_layer0":
-            continue
-        if site and column in {"project_name", "name", "station_name"} and source in {
-            "device_station_map",
-            "semantic",
-        }:
-            op = str(item.get("op") or "=").strip().lower()
-            value = item.get("value")
-            values: list[Any]
-            if op == "in" and isinstance(value, list):
-                values = [v for v in value if v is not None and str(v).strip() != ""]
-            elif value is None or str(value).strip() == "":
-                values = []
-            else:
-                values = [value]
-            # 已确认单站：只保留等于该站的值；若名单不含该站则强制改为该站
-            kept = [v for v in values if str(v).strip() == site]
-            if not kept:
-                kept = [site]
-            cloned = dict(item)
-            if len(kept) == 1:
-                cloned["op"] = "="
-                cloned["value"] = kept[0]
-            else:
-                cloned["op"] = "in"
-                cloned["value"] = kept
-            out.append(cloned)
-            continue
-        out.append(item)
-    return out
+    return sanitize_confirmed_site_suggested_filters(
+        filters,
+        confirmed_scope=confirmed_scope,
+        drop_layer0=True,
+    )
