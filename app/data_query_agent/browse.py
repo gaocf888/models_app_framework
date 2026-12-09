@@ -26,7 +26,12 @@ from app.analysis_agent.deterministics.coverage import (
 )
 from app.core.config import get_app_config
 from app.core.logging import get_logger
-from app.data_query_agent.catalog import CatalogError, LibraryDef, get_library_catalog
+from app.data_query_agent.catalog import (
+    CatalogError,
+    LibraryDef,
+    computed_period_keys,
+    get_library_catalog,
+)
 from app.nl2sql.executor import SQLExecutor
 
 logger = get_logger(__name__)
@@ -136,6 +141,7 @@ def _physical_selects(library: LibraryDef) -> list[tuple[str, str]]:
     seen: set[str] = set()
     out: list[tuple[str, str]] = []
     known = _known_physical_cols(library)
+    period_keys = computed_period_keys(library)
 
     def add(col: str, alias: str) -> None:
         c = (col or "").strip().lower()
@@ -145,7 +151,7 @@ def _physical_selects(library: LibraryDef) -> list[tuple[str, str]]:
         if library.annual_key and (c == library.annual_key or a == library.annual_key):
             return
         # 周期差列为虚拟列，不入 wash SELECT
-        if library.period_key and (c == library.period_key or a == library.period_key):
+        if c in period_keys or a in period_keys:
             return
         if not _IDENT_RE.match(c) or not _IDENT_RE.match(a.lower()):
             return
@@ -163,7 +169,7 @@ def _physical_selects(library: LibraryDef) -> list[tuple[str, str]]:
             continue
         if library.annual_key and col.key == library.annual_key:
             continue
-        if library.period_key and col.key == library.period_key:
+        if col.key in period_keys:
             continue
         if col.key in display_ids:
             continue
@@ -172,7 +178,7 @@ def _physical_selects(library: LibraryDef) -> list[tuple[str, str]]:
             low = alias.lower()
             if low in _VIRTUAL_COL_KEYS or (library.annual_key and low == library.annual_key):
                 continue
-            if library.period_key and low == library.period_key:
+            if low in period_keys:
                 continue
             if low in known or low == col.key.lower():
                 picked = low
@@ -335,7 +341,7 @@ def _browse_matrix_metrics(library: LibraryDef) -> tuple[tuple[str, str], ...]:
             continue
         if library.annual_key and key == library.annual_key:
             continue
-        if library.period_key and key == library.period_key:
+        if key in computed_period_keys(library):
             continue
         if not _IDENT_RE.match(key.lower()):
             continue
@@ -401,10 +407,11 @@ def _browse_rep_column_title(col_key: str, title: str) -> str:
 
 def _browse_rep_columns(library: LibraryDef) -> list[dict[str, str]]:
     out: list[dict[str, str]] = []
+    period_keys = computed_period_keys(library)
     for col in library.columns:
         if library.annual_key and col.key == library.annual_key:
             continue
-        if library.period_key and col.key == library.period_key:
+        if col.key in period_keys:
             continue
         out.append({"key": col.key, "title": _browse_rep_column_title(col.key, col.title)})
     return out
@@ -413,10 +420,11 @@ def _browse_rep_columns(library: LibraryDef) -> list[dict[str, str]]:
 def _row_to_list_item(library: LibraryDef, raw: dict[str, Any]) -> dict[str, Any]:
     norm = {str(k).strip(): _cell(v) for k, v in raw.items() if str(k).strip()}
     item: dict[str, Any] = {}
+    period_keys = computed_period_keys(library)
     for col in library.columns:
         if library.annual_key and col.key == library.annual_key:
             continue
-        if library.period_key and col.key == library.period_key:
+        if col.key in period_keys:
             continue
         val = None
         for alias in col.aliases or (col.key,):

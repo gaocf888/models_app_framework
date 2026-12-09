@@ -172,6 +172,7 @@ async def try_chatbot_period_list(
             prepare.library,
             prepare.scope,
             max_rows=max_rows,
+            query=prepare.original_query or "",
         )
         logger.info(
             "chatbot.period_deterministic hit library=%s rows=%s",

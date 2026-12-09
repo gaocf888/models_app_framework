@@ -12,7 +12,12 @@ import yaml
 
 from app.core.config import get_app_config
 from app.core.logging import get_logger
-from app.data_query_agent.catalog import LibraryDef
+from app.data_query_agent.catalog import (
+    ELEVATION_PERIOD_KEY,
+    LibraryDef,
+    computed_period_keys,
+    library_has_elevation,
+)
 from app.data_query_agent.scope_intent import ScopeIntentResult
 from app.models.nl2sql import NL2SQLQueryRequest, NL2SQLQueryResponse
 from app.nl2sql.errors import NL2SQLExecutionError
@@ -121,6 +126,16 @@ def is_calendar_day_time(scope: ScopeIntentResult) -> bool:
     }
 
 
+def wants_elevation_period_only(query: str = "") -> bool:
+    """问句只要水位标高变化时，确定性周期 SQL 以 elevation 为窗列，不带埋深。"""
+    q = query or ""
+    if "水位标高" not in q and "标高" not in q:
+        return False
+    if "埋深" in q:
+        return False
+    return True
+
+
 def wants_annual_column(scope: ScopeIntentResult, query: str = "") -> bool:
     """仅当问句明确要年变化时才计算/展示年度列；「最新监测数据」不算。"""
     if is_period_time(scope):
@@ -195,8 +210,8 @@ def _physical_list_selects(library: LibraryDef) -> list[str]:
     """列表要查出的物理指标（含气象湿度/风、GNSS 位移等），避免只出 core_metric。"""
     skip = {
         (library.annual_key or "").strip(),
-        (library.period_key or "").strip(),
         *_VIRTUAL_COL_KEYS,
+        *computed_period_keys(library),
     }
     skip.discard("")
     seen: set[str] = set()
@@ -243,11 +258,23 @@ def _metric_select(library: LibraryDef, scope: ScopeIntentResult, query: str = "
     start = win.get("start") or ""
     end = win.get("end") or ""
     # 区间窗：周期差列用 period_key；仅明确「年沉降/年度变化」才要 annual_key
+    if is_period_time(scope) and wants_elevation_period_only(query) and library_has_elevation(library):
+        return (
+            "elevation AS elevation, "
+            f"（窗 {start} 至 {end} 内 elevation 末日值减窗内最早值）"
+            f"AS {ELEVATION_PERIOD_KEY}"
+        )
     if is_period_time(scope) and library.period_key and library.period_source:
+        extra_elev = ""
+        if library_has_elevation(library):
+            extra_elev = (
+                f", （窗 {start} 至 {end} 内 elevation 末日值减窗内最早值）"
+                f"AS {ELEVATION_PERIOD_KEY}"
+            )
         return (
             f"{latest}, "
             f"（窗 {start} 至 {end} 内 {library.period_source} 末日值减窗内最早值）"
-            f"AS {library.period_key}"
+            f"AS {library.period_key}{extra_elev}"
         )
     if wants_annual_column(scope, query) and library.annual_key and library.annual_source:
         return (
@@ -480,7 +507,9 @@ async def _query_one(
         try:
             from app.data_query_agent.period_sql import fetch_period_list
 
-            sql, rows = await fetch_period_list(library, scope, max_rows=max_rows)
+            sql, rows = await fetch_period_list(
+                library, scope, max_rows=max_rows, query=query
+            )
             logger.info(
                 "data_query_agent period list deterministic library=%s rows=%s",
                 library.id,
@@ -532,7 +561,7 @@ async def _query_one(
             from app.data_query_agent.hud_series_sql import fetch_hud_series
 
             sql, rows = await fetch_hud_series(
-                library, scope, grain=grain, max_rows=max_rows
+                library, scope, grain=grain, max_rows=max_rows, query=query
             )
             logger.info(
                 "data_query_agent hud series deterministic library=%s grain=%s rows=%s",

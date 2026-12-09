@@ -84,6 +84,7 @@ libraries:
       - {key: period_deep, title: 周期埋深变化(m), aliases: [period_deep]}
       - {key: annual_deep, title: 年度埋深变化(m), aliases: [annual_deep]}
       - {key: elevation, title: 水位标高, aliases: [elevation]}
+      - {key: period_elevation, title: 周期水位标高变化(m), aliases: [period_elevation]}
       - {key: data_time, title: 数据时间, aliases: [data_time]}
     core_metrics:
       - {id: deep, name: 最新埋深, unit: m, source: deep}

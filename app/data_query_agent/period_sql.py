@@ -18,7 +18,12 @@ from app.analysis_agent.deterministics.coverage import (
     wash_coverage_predicate,
     wash_t_station_join_sql,
 )
-from app.data_query_agent.catalog import LibraryDef
+from app.data_query_agent.catalog import (
+    ELEVATION_PERIOD_KEY,
+    ELEVATION_PHYSICAL,
+    LibraryDef,
+    library_has_elevation,
+)
 from app.data_query_agent.scope_intent import ScopeIntentResult
 from app.nl2sql.executor import SQLExecutor
 
@@ -83,6 +88,13 @@ def _station_projects(library: LibraryDef, scope: ScopeIntentResult) -> list[str
     return out
 
 
+def _window_end_aux_columns(library: LibraryDef, core: str) -> list[str]:
+    """窗末行辅助物理列：地下水 elevation 与 deep 同一套 rn_desc / rn_asc。"""
+    if core == ELEVATION_PHYSICAL or not library_has_elevation(library):
+        return []
+    return [_ident(ELEVATION_PHYSICAL, kind="列名")]
+
+
 def _rep_marks(library: LibraryDef, projects: list[str]) -> list[str]:
     """仅分层标周期变化用层位 0 代表标；其它监测方式返回空（按全部设备）。"""
     if _device_type(library) != "fcb":
@@ -112,22 +124,33 @@ def build_period_list_sql(
     scope: ScopeIntentResult,
     *,
     max_rows: int,
+    query: str = "",
 ) -> tuple[str, dict[str, Any]]:
     """窗内最早/最晚各一行，周期差 = 窗末 − 窗初。PostgreSQL ROW_NUMBER，不用 QUALIFY。
 
     差值列使用 ``period_key``（如 period_settle_mm），不再复用 annual_key，
     避免「本月」结果展示成「年沉降」。对外：Δ<0 沉降，Δ>0 回弹。
+    地下水默认同时给出 elevation 窗末值与 period_elevation（同套 rn）；
+    问句只要水位标高变化时，窗列改用 elevation，不再带埋深。
     """
+    from app.data_query_agent.acquire import wants_elevation_period_only
+
     table = _wash_table(library)
-    col = _ident(library.core_metric or "total_settle", kind="列名")
-    core_alias = _ident(
-        (library.core_metrics[0].id if library.core_metrics else library.core_metric) or col,
-        kind="列名",
-    )
-    delta_alias = _ident(
-        library.period_key or "period_settle_mm",
-        kind="列名",
-    )
+    elev_only = wants_elevation_period_only(query) and library_has_elevation(library)
+    if elev_only:
+        col = _ident(ELEVATION_PHYSICAL, kind="列名")
+        core_alias = col
+        delta_alias = _ident(ELEVATION_PERIOD_KEY, kind="列名")
+    else:
+        col = _ident(library.core_metric or "total_settle", kind="列名")
+        core_alias = _ident(
+            (library.core_metrics[0].id if library.core_metrics else library.core_metric) or col,
+            kind="列名",
+        )
+        delta_alias = _ident(
+            library.period_key or "period_settle_mm",
+            kind="列名",
+        )
     t_start, t_end = _period_bounds(scope)
     device = _device_type(library)
     projects = _station_projects(library, scope)
@@ -164,15 +187,31 @@ def build_period_list_sql(
             "w.station_name AS station_id"
         )
         group_by = "w.project_name, w.station_name, s.area"
+    aux_cols = _window_end_aux_columns(library, col)
+    inner_aux = (", " + ", ".join(f"f.{c}" for c in aux_cols)) if aux_cols else ""
+    outer_aux_parts: list[str] = []
+    for aux in aux_cols:
+        aux_delta = _ident(ELEVATION_PERIOD_KEY, kind="列名")
+        outer_aux_parts.append(
+            f"MAX(CASE WHEN w.rn_desc = 1 THEN w.{aux} END) AS {aux}"
+        )
+        outer_aux_parts.append(
+            f"(MAX(CASE WHEN w.rn_desc = 1 THEN w.{aux} END) - "
+            f"MAX(CASE WHEN w.rn_asc = 1 THEN w.{aux} END)) AS {aux_delta}"
+        )
+    outer_aux = (", " + ", ".join(outer_aux_parts)) if outer_aux_parts else ""
     sql = (
         # Δ = 窗末(rn_desc) − 窗初(rn_asc)；有符号：负=沉降倾向，正=回弹
+        # 地下水 elevation 与 deep 同一套 rn，额外给出 period_elevation。
         f"SELECT {ident_select}, s.area AS area, "
         f"MAX(CASE WHEN w.rn_desc = 1 THEN w.v END) AS {core_alias}, "
         f"(MAX(CASE WHEN w.rn_desc = 1 THEN w.v END) - MAX(CASE WHEN w.rn_asc = 1 THEN w.v END)) "
-        f"AS {delta_alias}, "
+        f"AS {delta_alias}"
+        f"{outer_aux}, "
         f"MAX(CASE WHEN w.rn_desc = 1 THEN w.data_time END) AS data_time "
         f"FROM ("
-        f"SELECT f.project_name, f.station_name, f.data_time, f.{col} AS v, "
+        f"SELECT f.project_name, f.station_name, f.data_time, f.{col} AS v"
+        f"{inner_aux}, "
         f"ROW_NUMBER() OVER (PARTITION BY f.{grain} ORDER BY f.data_time ASC) AS rn_asc, "
         f"ROW_NUMBER() OVER (PARTITION BY f.{grain} ORDER BY f.data_time DESC) AS rn_desc "
         f"FROM {table} f "
@@ -194,9 +233,10 @@ async def fetch_period_list(
     scope: ScopeIntentResult,
     *,
     max_rows: int,
+    query: str = "",
     executor: SQLExecutor | None = None,
 ) -> tuple[str, list[dict[str, Any]]]:
-    sql, params = build_period_list_sql(library, scope, max_rows=max_rows)
+    sql, params = build_period_list_sql(library, scope, max_rows=max_rows, query=query)
     exe = executor or SQLExecutor()
     rows = await exe.execute(sql, params)
     device = _device_type(library)

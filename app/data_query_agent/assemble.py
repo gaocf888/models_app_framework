@@ -7,9 +7,19 @@ from decimal import Decimal
 from typing import Any
 
 from app.core.config import get_app_config
-from app.data_query_agent.acquire import AcquireResult, is_period_time, wants_annual_column
+from app.data_query_agent.acquire import (
+    AcquireResult,
+    is_period_time,
+    wants_annual_column,
+    wants_elevation_period_only,
+)
 from app.data_query_agent.annual import compute_annual_delta
-from app.data_query_agent.catalog import LibraryDef
+from app.data_query_agent.catalog import (
+    ELEVATION_ONLY_HIDE_KEYS,
+    LibraryDef,
+    computed_period_keys,
+    library_has_elevation,
+)
 from app.data_query_agent.scope_intent import ScopeIntentResult
 
 CITY_ENTITY_ID = "beijing"  # 全市 HUD 主键固定，不跟某站/某区走。
@@ -257,16 +267,20 @@ def assemble_result(
     period_mode = is_period_time(scope)
     annual_mode = wants_annual_column(scope, query)
     columns = [{"key": c.key, "title": c.title} for c in library.columns]
+    hide_keys: set[str] = set()
     # 快照监测数据：只保留物理量，不展示年/周期变化；区间只留周期列；明确年变化才留年列
     if grain in ("station", "station_series"):
         if period_mode:
             if library.annual_key:
-                columns = [c for c in columns if c["key"] != library.annual_key]
+                hide_keys.add(library.annual_key)
+            if wants_elevation_period_only(query) and library_has_elevation(library):
+                hide_keys.update(ELEVATION_ONLY_HIDE_KEYS)
         else:
-            if library.period_key:
-                columns = [c for c in columns if c["key"] != library.period_key]
+            hide_keys.update(computed_period_keys(library))
             if not annual_mode and library.annual_key:
-                columns = [c for c in columns if c["key"] != library.annual_key]
+                hide_keys.add(library.annual_key)
+        if hide_keys:
+            columns = [c for c in columns if c["key"] not in hide_keys]
     if grain == "district":
         columns = [
             {"key": "area", "title": "行政区"},
@@ -295,16 +309,7 @@ def assemble_result(
         else:
             for col in library.columns:
                 # 区间模式不拾取年沉降列；非区间不拾取周期差列；快照不拾取年变化
-                if period_mode and library.annual_key and col.key == library.annual_key:
-                    continue
-                if not period_mode and library.period_key and col.key == library.period_key:
-                    continue
-                if (
-                    not period_mode
-                    and not annual_mode
-                    and library.annual_key
-                    and col.key == library.annual_key
-                ):
+                if col.key in hide_keys:
                     continue
                 item[col.key] = _pick(row, col.aliases or (col.key,))
         device = item.get("device_name")
@@ -524,7 +529,7 @@ def assemble_entity_hud(
                     # 区间 HUD 不拾取年沉降列；非区间不拾取周期差列
                     if period_mode and library.annual_key and col.key == library.annual_key:
                         continue
-                    if not period_mode and library.period_key and col.key == library.period_key:
+                    if not period_mode and col.key in computed_period_keys(library):
                         continue
                     item[col.key] = _pick(nrow, col.aliases or (col.key,))
                 item["station_id"] = str(_pick(nrow, ("station_id",)) or entity_id)

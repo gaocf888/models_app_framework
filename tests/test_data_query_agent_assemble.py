@@ -460,6 +460,105 @@ def test_assemble_period_mode_shows_period_not_annual() -> None:
     assert "annual_settle_mm" not in payload["list"][0]
 
 
+def test_assemble_dxswj_period_shows_elevation_delta() -> None:
+    """监测数据变化量：埋深差 + 水位标高差都展示。"""
+    clear_library_catalog_cache()
+    cat = get_library_catalog()
+    lib = cat.get("dxswj")
+    assert lib is not None
+    query = "请帮我查询当前站点上周的监测数据变化量"
+    scope = resolve_scope_intent(query, lib)
+    acquire = AcquireResult(
+        ok=True,
+        list_item=AcquireItemResult(
+            plan_item_id="q_list",
+            ok=True,
+            sql="SELECT 1",
+            rows=[
+                {
+                    "station_id": "D37-1",
+                    "project_name": "F37(沙河)",
+                    "device_name": "D37-1",
+                    "station_name": "D37-1",
+                    "area": "昌平区",
+                    "deep": 8.095,
+                    "period_deep": -0.033,
+                    "elevation": 21.4,
+                    "period_elevation": 0.12,
+                    "data_time": "2026-12-04 23:00:00",
+                }
+            ],
+        ),
+        series_item=None,
+    )
+    payload = assemble_result(
+        library=lib,
+        scope=scope,
+        acquire=acquire,
+        include_hud=False,
+        expose_sql=False,
+        query=query,
+    )
+    keys = [c["key"] for c in payload["columns"]]
+    assert "deep" in keys
+    assert "period_deep" in keys
+    assert "elevation" in keys
+    assert "period_elevation" in keys
+    assert "annual_deep" not in keys
+    row = payload["list"][0]
+    assert row["period_deep"] == -0.033
+    assert row["period_elevation"] == 0.12
+    assert row["elevation"] == 21.4
+
+
+def test_assemble_dxswj_elevation_only_hides_deep() -> None:
+    """水位标高变化量：只留标高列，不展示埋深。"""
+    clear_library_catalog_cache()
+    cat = get_library_catalog()
+    lib = cat.get("dxswj")
+    assert lib is not None
+    query = "请帮我查询当前站点上周的水位标高的变化量"
+    scope = resolve_scope_intent(query, lib)
+    acquire = AcquireResult(
+        ok=True,
+        list_item=AcquireItemResult(
+            plan_item_id="q_list",
+            ok=True,
+            sql="SELECT 1",
+            rows=[
+                {
+                    "station_id": "D37-1",
+                    "project_name": "F37(沙河)",
+                    "device_name": "D37-1",
+                    "station_name": "D37-1",
+                    "area": "昌平区",
+                    "elevation": 21.4,
+                    "period_elevation": 0.12,
+                    "data_time": "2026-12-04 23:00:00",
+                }
+            ],
+        ),
+        series_item=None,
+    )
+    payload = assemble_result(
+        library=lib,
+        scope=scope,
+        acquire=acquire,
+        include_hud=False,
+        expose_sql=False,
+        query=query,
+    )
+    keys = [c["key"] for c in payload["columns"]]
+    assert "elevation" in keys
+    assert "period_elevation" in keys
+    assert "deep" not in keys
+    assert "period_deep" not in keys
+    assert "annual_deep" not in keys
+    row = payload["list"][0]
+    assert "deep" not in row
+    assert row["period_elevation"] == 0.12
+
+
 def test_assemble_kxsylj_snapshot_site_and_device_no_annual() -> None:
     clear_library_catalog_cache()
     cat = get_library_catalog()

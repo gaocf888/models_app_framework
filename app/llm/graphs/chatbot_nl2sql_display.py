@@ -375,6 +375,8 @@ _FALLBACK_COLUMN_TITLES: dict[str, str] = {
     "area": "行政区",
     "data_time": "数据时间",
     "period_deep": "周期埋深变化(m)",
+    "period_elevation": "周期水位标高变化(m)",
+    "elevation": "水位标高",
     "annual_deep": "年度埋深变化(m)",
     "period_pressure": "周期孔压变化",
     "annual_pressure": "年度孔压变化",

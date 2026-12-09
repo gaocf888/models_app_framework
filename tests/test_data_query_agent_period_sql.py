@@ -47,6 +47,60 @@ def test_period_sql_fcb_month_window_uses_row_number() -> None:
     assert params["limit"] == 50
 
 
+def test_period_sql_dxswj_selects_window_end_elevation() -> None:
+    """地下水周期列表：elevation 与 deep 同一套 rn，并给出 period_elevation。"""
+    lib = get_library_catalog().get("dxswj")
+    assert lib is not None
+    scope = resolve_scope_intent("请帮我查询F37(沙河)上周的监测数据变化量", lib)
+    sql, params = build_period_list_sql(lib, scope, max_rows=50)
+    low = sql.lower()
+    assert "t_data_wash_dxswj" in low
+    assert "f.elevation" in low
+    assert "max(case when w.rn_desc = 1 then w.elevation end) as elevation" in low
+    assert "as period_deep" in low
+    assert "as period_elevation" in low
+    assert "as annual_deep" not in low
+    assert "any(:rep_marks)" not in low
+    assert "rep_marks" not in params
+    # 通用问句仍按埋深定窗，不用 elevation IS NOT NULL 丢掉仅有埋深的行
+    assert "f.deep is not null" in low
+    assert "f.elevation is not null" not in low
+    assert (
+        "max(case when w.rn_desc = 1 then w.elevation end) - "
+        "max(case when w.rn_asc = 1 then w.elevation end)"
+    ) in low
+
+
+def test_period_sql_dxswj_elevation_only_query() -> None:
+    """问水位标高变化量：窗列改用 elevation，不再查埋深。"""
+    lib = get_library_catalog().get("dxswj")
+    assert lib is not None
+    scope = resolve_scope_intent("请帮我查询当前站点上周的水位标高的变化量", lib)
+    sql, _params = build_period_list_sql(
+        lib,
+        scope,
+        max_rows=50,
+        query="请帮我查询当前站点上周的水位标高的变化量",
+    )
+    low = sql.lower()
+    assert "t_data_wash_dxswj" in low
+    assert "f.elevation as v" in low
+    assert "as period_elevation" in low
+    assert "as elevation" in low
+    assert "f.elevation is not null" in low
+    assert "f.deep is not null" not in low
+    assert "as period_deep" not in low
+    assert "f.deep as v" not in low
+
+
+def test_period_sql_fcb_does_not_select_elevation() -> None:
+    lib = get_library_catalog().get("fcb")
+    assert lib is not None
+    scope = resolve_scope_intent("请帮我查询F2(望京)最近一个月的沉降量", lib)
+    sql, _params = build_period_list_sql(lib, scope, max_rows=50)
+    assert "elevation" not in sql.lower()
+
+
 def test_period_sql_kxsylj_all_devices_no_rep_marks() -> None:
     lib = get_library_catalog().get("kxsylj")
     assert lib is not None

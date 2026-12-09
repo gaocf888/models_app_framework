@@ -40,6 +40,20 @@ def test_hud_series_sql_fcb_station_all_devices_no_rep_marks() -> None:
     assert int(params["limit"]) >= 500
 
 
+def test_hud_series_sql_dxswj_elevation_only_query() -> None:
+    lib = get_library_catalog().get("dxswj")
+    assert lib is not None
+    query = "请帮我查询当前站点上周的水位标高的变化量"
+    scope = resolve_scope_intent(query, lib)
+    sql, _params = build_hud_series_sql(
+        lib, scope, grain="station", max_rows=50, query=query
+    )
+    low = sql.lower()
+    assert "t_data_wash_dxswj" in low
+    assert "f.elevation" in low
+    assert "f.deep" not in low
+
+
 def test_hud_series_sql_district_day_avg() -> None:
     lib = get_library_catalog().get("fcb")
     assert lib is not None

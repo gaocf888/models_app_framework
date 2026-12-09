@@ -169,6 +169,8 @@ def test_latest_sql_without_marks_uses_project_name() -> None:
     assert params["projects"] == ["F2(望京)"]
     assert "order by w.data_time desc" in sql.lower()
     assert "t_data_wash_dxswj" in sql.lower()
+    assert "period_elevation" not in sql.lower()
+    assert "w.elevation" in sql.lower()
 
 
 def test_fcb_representative_marks_are_layer0() -> None:
@@ -415,6 +417,8 @@ async def test_browse_list_groundwater_device_id_not_site() -> None:
     )
     assert payload["library_id"] == "dxswj"
     assert payload["result_grain"] == "station"
+    assert all(c["key"] != "period_elevation" for c in payload["columns"])
+    assert all(c["key"] != "period_deep" for c in payload["columns"])
     assert [row["station_id"] for row in payload["list"]] == ["F30-1", "F30-2"]
     assert all(row["station_name"] == "F30(孙家营)" for row in payload["list"])
     assert all(row["hud_entity_id"] == "F30(孙家营)" for row in payload["list"])

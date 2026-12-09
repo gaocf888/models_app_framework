@@ -80,6 +80,33 @@ class LibraryDef:
     hud_title_template: str = "{entity} · {display_name}"
 
 
+ELEVATION_PHYSICAL = "elevation"
+ELEVATION_PERIOD_KEY = "period_elevation"
+# 问句只要水位标高变化时，列表藏埋深相关列。
+ELEVATION_ONLY_HIDE_KEYS = frozenset({"deep", "period_deep", "annual_deep"})
+
+
+def library_has_elevation(library: LibraryDef) -> bool:
+    want = ELEVATION_PHYSICAL
+    for col in library.columns or ():
+        names = [col.key, *(col.aliases or ())]
+        if any((n or "").strip().lower() == want for n in names):
+            return True
+    return False
+
+
+def computed_period_keys(library: LibraryDef) -> frozenset[str]:
+    """周期差列：yaml period_key + 地下水 period_elevation。不是 wash 物理列。"""
+    keys: set[str] = set()
+    if library.period_key:
+        keys.add(library.period_key)
+    for col in library.columns or ():
+        key = (col.key or "").strip()
+        if key == ELEVATION_PERIOD_KEY:
+            keys.add(key)
+    return frozenset(k for k in keys if k)
+
+
 @dataclass(frozen=True)
 class LibraryGroup:
     id: str

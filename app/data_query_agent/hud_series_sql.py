@@ -27,7 +27,12 @@ from app.data_query_agent.scope_intent import ScopeIntentResult
 from app.nl2sql.executor import SQLExecutor
 
 
-def _series_cols(library: LibraryDef) -> list[str]:
+def _series_cols(library: LibraryDef, query: str = "") -> list[str]:
+    from app.data_query_agent.acquire import wants_elevation_period_only
+    from app.data_query_agent.catalog import ELEVATION_PHYSICAL, library_has_elevation
+
+    if wants_elevation_period_only(query) and library_has_elevation(library):
+        return [_ident(ELEVATION_PHYSICAL, kind="列名")]
     cols = [m.id for m in (library.series_metrics or ()) if m.id]
     if not cols and library.series_column:
         cols = [library.series_column]
@@ -50,10 +55,11 @@ def build_hud_series_sql(
     *,
     grain: str,
     max_rows: int,
+    query: str = "",
 ) -> tuple[str, dict[str, Any]]:
     """按 grain 生成 HUD 时序 SQL（须已有区间时间窗）。"""
     table = _wash_table(library)
-    cols = _series_cols(library)
+    cols = _series_cols(library, query=query)
     if not cols:
         raise ValueError("hud_series_column_missing")
     t_start, t_end = _period_bounds(scope)
@@ -136,10 +142,11 @@ async def fetch_hud_series(
     *,
     grain: str,
     max_rows: int,
+    query: str = "",
     executor: SQLExecutor | None = None,
 ) -> tuple[str, list[dict[str, Any]]]:
     sql, params = build_hud_series_sql(
-        library, scope, grain=grain, max_rows=max_rows
+        library, scope, grain=grain, max_rows=max_rows, query=query
     )
     exe = executor or SQLExecutor()
     rows = await exe.execute(sql, params)
