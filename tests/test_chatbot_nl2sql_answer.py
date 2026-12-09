@@ -149,26 +149,31 @@ def test_ensure_nl2sql_partial_rows_note_inserts_after_table():
     plan = Nl2sqlAnalysisStreamPlan(
         system="sys",
         user_content="user",
-        table_fallback="| a | b |\n| --- | --- |\n| 1 | 2 |",
+        table_fallback=(
+            "| 机组 | 测点 |\n| --- | --- |\n| 2号 | A |\n| 2号 | B |"
+        ),
         display_rows=[{"机组": "2号"}, {"机组": "2号"}],
         total_row_count=91,
         analysis_prompt_row_count=2,
         sql="SELECT 1",
         user_query="查超温",
     )
+    from app.llm.graphs.chatbot_nl2sql_answer import NL2SQL_INSIGHT_MARKER
+
     finalized = finalize_streamed_nl2sql_analysis(
         plan,
-        "### 概括\n昨日共91次超温，其中前20条明细数据已展示。\n\n"
-        "### 精简 Markdown 表\n"
-        "| 机组 | 测点 |\n| --- | --- |\n| 2号 | A |\n| 2号 | B |\n\n"
+        "### 概括\n昨日共91次超温，其中前20条明细数据已展示。\n"
+        f"{NL2SQL_INSIGHT_MARKER}\n"
         "### 业务解读\n请现场核对。",
     )
     assert "### 概括" not in finalized.answer_text
     assert "### 业务解读" not in finalized.answer_text
-    assert "精简 Markdown 表" not in finalized.answer_text
+    assert NL2SQL_INSIGHT_MARKER not in finalized.answer_text
     assert "前20条" not in finalized.answer_text
     assert "前2条明细已展示" in finalized.answer_text
     assert "> 共 91 条，上表仅展示其中 2 条代表性明细。" in finalized.answer_text
+    assert finalized.answer_text.index("昨日共91次") < finalized.answer_text.index("| 2号 | A |")
+    assert finalized.answer_text.index("| 2号 | B |") < finalized.answer_text.index("请现场核对")
 
 
 @pytest.mark.asyncio
@@ -542,3 +547,79 @@ def test_analysis_prompt_version_and_col_priority_subsidence(monkeypatch: pytest
     assert "GROUP BY" in district_hint or "行政区" in district_hint
     assert "AVG" in district_hint or "区均" in district_hint
     assert "DISTINCT ON" not in district_hint
+
+
+def test_split_and_assemble_decoupled_answer():
+    from app.llm.graphs.chatbot_nl2sql_answer import (
+        NL2SQL_INSIGHT_MARKER,
+        assemble_nl2sql_decoupled_answer,
+        split_nl2sql_analysis_prose,
+        strip_markdown_tables,
+    )
+
+    summary, insight = split_nl2sql_analysis_prose(
+        f"命中13条。\n{NL2SQL_INSIGHT_MARKER}\n关注F2-1T。"
+    )
+    assert summary == "命中13条。"
+    assert insight == "关注F2-1T。"
+
+    leaked = strip_markdown_tables(
+        "概括\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n解读"
+    )
+    assert "|" not in leaked
+    assert "概括" in leaked and "解读" in leaked
+
+    answer = assemble_nl2sql_decoupled_answer(
+        summary=summary,
+        table_block="| a |\n| --- |\n| 1 |",
+        insight=insight,
+        data_source_section="**数据来源**\n\n- **数据表**：分层标",
+    )
+    assert answer.index("命中13条") < answer.index("| a |")
+    assert answer.index("| a |") < answer.index("关注F2-1T")
+    assert answer.index("关注F2-1T") < answer.index("**数据来源**")
+
+
+@pytest.mark.asyncio
+async def test_iter_fake_stream_chunks_emits_rows():
+    from app.llm.graphs.chatbot_nl2sql_answer import iter_fake_stream_chunks
+
+    table = "| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |"
+    parts = [p async for p in iter_fake_stream_chunks(table, delay_sec=0)]
+    assert parts[0].startswith("| a |")
+    assert "| 1 | 2 |" in "".join(parts)
+    assert "".join(parts).replace("\r", "") == table
+
+
+@pytest.mark.asyncio
+async def test_summarize_with_marker_keeps_program_table():
+    from app.llm.graphs.chatbot_nl2sql_answer import NL2SQL_INSIGHT_MARKER
+
+    llm = MagicMock()
+    llm.chat = AsyncMock(
+        return_value=f"负荷正常。\n{NL2SQL_INSIGHT_MARKER}\n请关注负荷波动。"
+    )
+    with patch("app.llm.graphs.chatbot_nl2sql_answer.get_app_config") as gac:
+        gac.return_value = type(
+            "A",
+            (),
+            {"chatbot": _cfg(nl2sql_llm_analysis_enabled=True)},
+        )()
+        with patch(
+            "app.llm.graphs.chatbot_nl2sql_answer._load_scene_system",
+            return_value="sys",
+        ):
+            result = await summarize_nl2sql_with_llm(
+                llm,
+                user_query="本厂1号锅炉当前负荷是多少",
+                sql="SELECT load FROM t",
+                rows=[{"锅炉": "1号", "负荷": 100}],
+            )
+    assert "负荷正常" in result.answer_text
+    assert "请关注负荷波动" in result.answer_text
+    assert NL2SQL_INSIGHT_MARKER not in result.answer_text
+    assert "|" in result.answer_text
+    assert result.answer_text.index("负荷正常") < result.answer_text.index("|")
+    assert result.answer_text.index("|") < result.answer_text.index("请关注负荷波动")
+    assert result.analysis_meta is not None
+    assert result.analysis_meta.get("llm_analysis_used") is True

@@ -185,4 +185,5 @@ def test_finalize_appends_data_source():
     result = finalize_streamed_nl2sql_analysis(plan, "本轮查询到海淀区最新沉降情况。")
     assert "**数据来源**" in result.answer_text
     assert "海淀区" in result.answer_text
-    assert result.answer_text.index("本轮查询") < result.answer_text.index("**数据来源**")
+    assert result.answer_text.index("本轮查询") < result.answer_text.index("| a |")
+    assert result.answer_text.index("| a |") < result.answer_text.index("**数据来源**")

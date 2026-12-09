@@ -22,10 +22,18 @@ from .chatbot_follow_up import build_suggested_questions
 from .chatbot_graph_state import ChatbotGraphState
 from .chatbot_intent import classify_chatbot_intent_async
 from .chatbot_nl2sql_answer import (
+    NL2SQL_INSIGHT_MARKER,
     Nl2sqlAnalysisStreamPlan,
+    align_nl2sql_shown_count_claims,
+    assemble_nl2sql_decoupled_answer,
+    build_nl2sql_program_table_block,
+    count_markdown_table_data_rows,
     finalize_streamed_nl2sql_analysis,
+    holdback_partial_marker,
     iter_analysis_llm_deltas,
+    iter_fake_stream_chunks,
     run_chatbot_nl2sql_query,
+    strip_markdown_tables,
     strip_nl2sql_analysis_section_headings,
     strip_sql_fences_from_analysis,
 )
@@ -1000,7 +1008,18 @@ class ChatbotLangGraphRunner:
         *,
         persist_mode: str = "success",
     ) -> AsyncIterator[Dict[str, Any]]:
-        """NL2SQL 收紧分析：stream_chat 推 delta；失败/空输出回退 Markdown 表。"""
+        """
+        NL2SQL 定稿流式：
+        1) 真流式推 LLM 概括；
+        2) 假流式推程序表（与 LLM 解读生成并行缓冲）；
+        3) 真流式推 LLM 解读；
+        4) 假流式推「数据来源」。
+        """
+        from app.llm.graphs.chatbot_nl2sql_data_source import (
+            Nl2sqlDataSourceFacts,
+            build_data_source_section,
+        )
+
         plan = Nl2sqlAnalysisStreamPlan.from_state_dict(state.get("nl2sql_analysis_stream_plan"))
         state["nl2sql_analysis_stream_plan"] = None
         if plan is None:
@@ -1013,48 +1032,211 @@ class ChatbotLangGraphRunner:
             yield {"type": "finished", "meta": self._build_finished_meta(state, start_ts, stream_id)}
             return
 
-        parts: List[str] = []
-        try:
-            async for delta in iter_analysis_llm_deltas(
-                self._llm,
-                system=plan.system,
-                user_content=plan.user_content,
-            ):
+        table_block = build_nl2sql_program_table_block(plan)
+        shown_n = count_markdown_table_data_rows(table_block)
+        if shown_n <= 0:
+            shown_n = int(plan.analysis_prompt_row_count or 0) or len(plan.display_rows)
+        ds_section = build_data_source_section(
+            Nl2sqlDataSourceFacts.from_dict(plan.data_source_facts)
+        )
+
+        summary_q: asyncio.Queue[str | None] = asyncio.Queue()
+        insight_q: asyncio.Queue[str | None] = asyncio.Queue()
+        demux_error: list[BaseException] = []
+
+        async def _demux_llm() -> None:
+            hold = ""
+            phase = "summary"
+            try:
+                async for delta in iter_analysis_llm_deltas(
+                    self._llm,
+                    system=plan.system,
+                    user_content=plan.user_content,
+                ):
+                    if not isinstance(delta, str) or not delta:
+                        continue
+                    if phase == "insight":
+                        await insight_q.put(delta)
+                        continue
+                    hold += delta
+                    idx = hold.find(NL2SQL_INSIGHT_MARKER)
+                    if idx >= 0:
+                        before = hold[:idx]
+                        after = hold[idx + len(NL2SQL_INSIGHT_MARKER) :]
+                        if before:
+                            await summary_q.put(before)
+                        await summary_q.put(None)
+                        phase = "insight"
+                        hold = ""
+                        if after:
+                            await insight_q.put(after)
+                        continue
+                    safe, hold = holdback_partial_marker(hold, NL2SQL_INSIGHT_MARKER)
+                    if safe:
+                        await summary_q.put(safe)
+            except Exception as exc:  # noqa: BLE001
+                demux_error.append(exc)
+                logger.warning("chatbot.nl2sql_analysis stream failed", exc_info=True)
+            finally:
+                if phase == "summary":
+                    if hold:
+                        await summary_q.put(hold)
+                    await summary_q.put(None)
+                await insight_q.put(None)
+
+        demux_task = asyncio.create_task(_demux_llm())
+        summary_parts: List[str] = []
+        insight_parts: List[str] = []
+        table_emitted = False
+        ds_emitted = False
+        cancelled = False
+
+        async def _persist_and_finish(answer: str, *, is_partial: bool) -> Dict[str, Any]:
+            extra = ""
+            if not is_partial:
+                extra = self._maybe_similar_cases_extra(state)
+                state["similar_cases_appended"] = bool(extra)
+            full = (answer + extra).strip() if extra else answer
+            state["answer_text"] = full
+            if is_partial:
+                self._persist_disconnect(state, req, full)
+                state["status"] = "aborted"
+                state["terminate_reason"] = "user_cancelled"
+            elif persist_mode == "success":
+                await self._fill_suggested_questions(state, req, full)
+                self._persist_success(state, req, full, is_partial=False, terminate_reason=None)
+            else:
+                await self._fill_suggested_questions(state, req, full)
+                if full:
+                    rc_list = state.get("rag_citations")
+                    rag_kw = [x for x in rc_list if isinstance(x, dict)] if isinstance(rc_list, list) else None
+                    self._conv.append_assistant_message(
+                        req.user_id, req.session_id, full, rag_citations=rag_kw
+                    )
+                state["status"] = "answered"
+            return {"extra": extra, "full": full}
+
+        def _clean_prose(text: str) -> str:
+            return strip_markdown_tables(
+                strip_sql_fences_from_analysis(
+                    strip_nl2sql_analysis_section_headings((text or "").strip())
+                )
+            )
+
+        def _current_answer(*, include_table: bool, include_ds: bool) -> str:
+            summary = align_nl2sql_shown_count_claims(
+                _clean_prose("".join(summary_parts)), shown_row_count=shown_n
+            )
+            insight = align_nl2sql_shown_count_claims(
+                _clean_prose("".join(insight_parts)), shown_row_count=shown_n
+            )
+            return assemble_nl2sql_decoupled_answer(
+                summary=summary,
+                table_block=table_block if include_table else "",
+                insight=insight,
+                data_source_section=ds_section if include_ds else "",
+            )
+
+        # 1) 真流式概括
+        while True:
+            if await self._is_cancelled(req, stream_id, cancel_checker):
+                cancelled = True
+                demux_task.cancel()
+                break
+            item = await summary_q.get()
+            if item is None:
+                break
+            summary_parts.append(item)
+            yield {"type": "delta", "delta": item}
+
+        if cancelled:
+            partial = _current_answer(include_table=bool(table_block), include_ds=False)
+            await _persist_and_finish(partial, is_partial=True)
+            yield {"type": "finished", "meta": self._build_finished_meta(state, start_ts, stream_id)}
+            return
+
+        # 2) 假流式推表；LLM 解读继续在 insight_q 缓冲（并行）
+        if table_block:
+            prefix = "\n\n" if summary_parts else ""
+            first_chunk = True
+            async for chunk in iter_fake_stream_chunks(table_block):
                 if await self._is_cancelled(req, stream_id, cancel_checker):
-                    partial = strip_nl2sql_analysis_section_headings("".join(parts).strip())
-                    self._persist_disconnect(state, req, partial)
-                    state["status"] = "aborted"
-                    state["terminate_reason"] = "user_cancelled"
-                    yield {"type": "finished", "meta": self._build_finished_meta(state, start_ts, stream_id)}
-                    return
-                parts.append(delta)
-                # 不逐 token 推送：避免 ### 小标题先出现在前端；定稿剥离后再一次性 delta
-        except Exception:
-            logger.warning("chatbot.nl2sql_analysis stream failed", exc_info=True)
-            parts = []
+                    cancelled = True
+                    demux_task.cancel()
+                    break
+                piece = (prefix + chunk) if first_chunk else chunk
+                first_chunk = False
+                prefix = ""
+                table_emitted = True
+                yield {"type": "delta", "delta": piece}
+            if not cancelled and not table_emitted:
+                yield {"type": "delta", "delta": (prefix + table_block)}
+                table_emitted = True
 
-        streamed = "".join(parts).strip()
-        finalized = finalize_streamed_nl2sql_analysis(plan, streamed)
-        answer = finalized.answer_text
-        state["answer_text"] = answer
+        if cancelled:
+            partial = _current_answer(include_table=table_emitted or bool(table_block), include_ds=False)
+            await _persist_and_finish(partial, is_partial=True)
+            yield {"type": "finished", "meta": self._build_finished_meta(state, start_ts, stream_id)}
+            return
+
+        # 3) 真流式解读（表推送期间已在队列中缓冲的部分会立即放出）
+        insight_prefix_pending = True
+        while True:
+            if await self._is_cancelled(req, stream_id, cancel_checker):
+                cancelled = True
+                demux_task.cancel()
+                break
+            item = await insight_q.get()
+            if item is None:
+                break
+            insight_parts.append(item)
+            if insight_prefix_pending:
+                yield {"type": "delta", "delta": "\n\n" + item}
+                insight_prefix_pending = False
+            else:
+                yield {"type": "delta", "delta": item}
+
+        if not demux_task.done():
+            try:
+                await demux_task
+            except asyncio.CancelledError:
+                pass
+
+        if cancelled:
+            partial = _current_answer(include_table=True, include_ds=False)
+            await _persist_and_finish(partial, is_partial=True)
+            yield {"type": "finished", "meta": self._build_finished_meta(state, start_ts, stream_id)}
+            return
+
+        # 定稿清洗后的最终正文（与 SSE 拼装一致，供落库）
+        finalized = finalize_streamed_nl2sql_analysis(
+            plan, "".join(summary_parts) + f"\n{NL2SQL_INSIGHT_MARKER}\n" + "".join(insight_parts)
+        )
         state["nl2sql_analysis"] = finalized.analysis_meta
-        if answer:
-            yield {"type": "delta", "delta": answer}
 
-        extra = self._maybe_similar_cases_extra(state)
-        state["similar_cases_appended"] = bool(extra)
-        full = (answer + extra).strip()
-        if persist_mode == "success":
-            await self._fill_suggested_questions(state, req, full)
-            self._persist_success(state, req, full, is_partial=False, terminate_reason=None)
-        else:
-            # resume 路径：自行 append assistant
-            await self._fill_suggested_questions(state, req, full)
-            if full:
-                rc_list = state.get("rag_citations")
-                rag_kw = [x for x in rc_list if isinstance(x, dict)] if isinstance(rc_list, list) else None
-                self._conv.append_assistant_message(req.user_id, req.session_id, full, rag_citations=rag_kw)
-            state["status"] = "answered"
+        # 4) 假流式数据来源（若 finalize 已含则按 ds_section 推，避免重复落库字段）
+        if ds_section and "**数据来源**" not in ("".join(summary_parts) + "".join(insight_parts)):
+            # 若前文已流式拼出的内容末尾需要分隔
+            ds_prefix = "\n\n"
+            first_ds = True
+            async for chunk in iter_fake_stream_chunks(ds_section):
+                if await self._is_cancelled(req, stream_id, cancel_checker):
+                    cancelled = True
+                    break
+                piece = (ds_prefix + chunk) if first_ds else chunk
+                first_ds = False
+                ds_prefix = ""
+                ds_emitted = True
+                yield {"type": "delta", "delta": piece}
+            if cancelled:
+                # 数据来源推送中断：仍用 finalize 完整答案落库（含数据来源）
+                await _persist_and_finish(finalized.answer_text, is_partial=True)
+                yield {"type": "finished", "meta": self._build_finished_meta(state, start_ts, stream_id)}
+                return
+
+        answer = finalized.answer_text
+        persist_info = await _persist_and_finish(answer, is_partial=False)
+        extra = str(persist_info.get("extra") or "")
         if extra:
             yield {"type": "delta", "delta": extra}
         yield {"type": "finished", "meta": self._build_finished_meta(state, start_ts, stream_id)}

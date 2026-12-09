@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import os
 import re
@@ -159,43 +160,44 @@ _GEN_FAILED_MESSAGE_SUBSIDENCE = (
     "未能生成有效的监测数据查询。请换一种方式描述行政区/站点、时间或监测类型（如分层标），或改用知识库问答。"
 )
 
+# 分析 LLM 仅写散文；程序插表明细。概括与解读之间用该标记分隔（单独成行）。
+NL2SQL_INSIGHT_MARKER = "<<<INSIGHT>>>"
+
 _DEFAULT_ANALYSIS_SYSTEM = (
-    "你是数据助手。下方查询结果是已执行完的事实源，只能基于其中字段与数值做中文 Markdown 整理与分析，"
-    "禁止编造数字或库外因果；禁止输出 SQL。"
-    "输出版式：开头直接写一段话概括结果，空一行后只输出一张 Markdown 表，"
-    "再空一行写一段业务解读（无依据可省略）；正文中不得出现任何 Markdown 标题行（#/##/###）"
-    "或单独成行的板块名。"
-    "明细表必须完整输出事实源提供的全部样本行，禁止再抽稀到更少行；"
-    "概括中的展示条数须与表内行数一致。"
+    "你是数据助手。下方查询结果是已执行完的事实源，只能基于其中字段与数值做中文整理与分析，"
+    "禁止编造数字或库外因果；禁止输出 SQL；禁止输出 Markdown 表格（明细表由系统插入）。"
+    "输出版式：先写一段概括；然后单独一行输出分隔符 "
+    + NL2SQL_INSIGHT_MARKER
+    + " ；再写一段业务解读（无依据可省略解读与分隔符）。"
+    "正文中不得出现任何 Markdown 标题行（#/##/###）或单独成行的板块名。"
+    "概括中若提及展示条数，须与事实源提供的样本行数一致。"
     "禁止「注意/注意事项」独立章节与客套收尾；"
     "禁止建议用户补充字段、补充历史数据或扩大分析范围（列由系统生成，非用户手填）；只解读已给出且与问句相关的内容。"
 )
 
 _DEFAULT_ANALYSIS_SYSTEM_SUBSIDENCE = (
-    "你是地面沉降监测数据分析助手。下方查询结果是已执行完的事实源，只能基于其中字段与数值做中文 Markdown 整理与分析，"
-    "禁止编造测点读数或库外因果；禁止输出 SQL。"
+    "你是地面沉降监测数据分析助手。下方查询结果是已执行完的事实源，只能基于其中字段与数值做中文整理与分析，"
+    "禁止编造测点读数或库外因果；禁止输出 SQL；禁止输出 Markdown 表格（明细表由系统插入）。"
     "沉降量符号：负值通常表示下沉，解读时保持符号语义，勿擅自改为绝对值。"
-    "输出版式：开头直接写一段话概括结果，空一行后只输出一张 Markdown 表，"
-    "再空一行写一段专业解读（行政区/站点/时间/沉降指标；无依据可省略）；正文中不得出现任何 Markdown 标题行（#/##/###）"
-    "或单独成行的板块名。"
-    "明细表必须完整输出事实源提供的全部样本行，禁止再抽稀到更少行；"
-    "明细表表头须用中文列名，禁止改回英文字段名；"
-    "概括中的展示条数须与表内行数一致。"
+    "输出版式：先写一段概括；然后单独一行输出分隔符 "
+    + NL2SQL_INSIGHT_MARKER
+    + " ；再写一段专业解读（行政区/站点/时间/沉降指标；无依据可省略解读与分隔符）。"
+    "正文中不得出现任何 Markdown 标题行（#/##/###）或单独成行的板块名。"
+    "概括中若提及展示条数，须与事实源提供的样本行数一致。"
     "禁止「注意/注意事项」独立章节与客套收尾；禁止锅炉/台账口吻；"
     "禁止建议用户补充字段或扩大分析范围；只解读已给出且与问句相关的内容。"
 )
 
 _DEFAULT_ANALYSIS_SYSTEM_SUBSIDENCE_OPS = (
-    "你是地面沉降监测运维数据分析助手。下方查询结果是已执行完的运维事实源，只能基于其中字段与数值做中文 Markdown 整理与分析，"
-    "禁止编造在线率/完整率/有效率/告警条数或库外因果；禁止输出 SQL。"
+    "你是地面沉降监测运维数据分析助手。下方查询结果是已执行完的运维事实源，只能基于其中字段与数值做中文整理与分析，"
+    "禁止编造在线率/完整率/有效率/告警条数或库外因果；禁止输出 SQL；禁止输出 Markdown 表格（明细表由系统插入）。"
     "本结果为运维指标（在线率、三率、告警、离线等），禁止用沉降量符号或Δ=末−初解读；"
     "仪器类型即监测类型。"
-    "输出版式：开头直接写一段话概括结果，空一行后只输出一张 Markdown 表，"
-    "再空一行写一段运维解读（仪器类型/在线与告警要点；无依据可省略）；正文中不得出现任何 Markdown 标题行（#/##/###）"
-    "或单独成行的板块名。"
-    "明细表必须完整输出事实源提供的全部样本行，禁止再抽稀到更少行；"
-    "明细表表头须用中文（如仪器类型/在线率(%)），禁止输出 type/total/online 等英文字段名；"
-    "概括中的展示条数须与表内行数一致。"
+    "输出版式：先写一段概括；然后单独一行输出分隔符 "
+    + NL2SQL_INSIGHT_MARKER
+    + " ；再写一段运维解读（仪器类型/在线与告警要点；无依据可省略解读与分隔符）。"
+    "正文中不得出现任何 Markdown 标题行（#/##/###）或单独成行的板块名。"
+    "概括中若提及展示条数，须与事实源提供的样本行数一致。"
     "禁止「注意/注意事项」独立章节与客套收尾；禁止锅炉/台账口吻；"
     "禁止建议用户补充字段或扩大分析范围；只解读已给出且与问句相关的内容。"
 )
@@ -498,6 +500,135 @@ def ensure_nl2sql_partial_rows_note(
         new_lines.append("")
         new_lines.extend(rest)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(new_lines)).strip()
+
+
+def strip_markdown_tables(text: str) -> str:
+    """去掉正文中的 Markdown 表（分析模型禁止出表；残留时剔除以免与程序表重复）。"""
+    lines = (text or "").splitlines()
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if (
+            i + 1 < len(lines)
+            and _MARKDOWN_TABLE_ROW_RE.match(line)
+            and _MARKDOWN_TABLE_SEP_RE.match(lines[i + 1])
+        ):
+            i += 2
+            while (
+                i < len(lines)
+                and _MARKDOWN_TABLE_ROW_RE.match(lines[i])
+                and not _MARKDOWN_TABLE_SEP_RE.match(lines[i])
+            ):
+                i += 1
+            continue
+        out.append(line)
+        i += 1
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
+def holdback_partial_marker(buf: str, marker: str) -> tuple[str, str]:
+    """流式输出时扣留可能构成 marker 前缀的尾部，避免把分隔符吐给前端。"""
+    body = buf or ""
+    token = marker or ""
+    if not body or not token:
+        return body, ""
+    max_keep = min(len(token) - 1, len(body))
+    for i in range(max_keep, 0, -1):
+        if body.endswith(token[:i]):
+            return body[:-i], body[-i:]
+    return body, ""
+
+
+def split_nl2sql_analysis_prose(streamed_text: str) -> tuple[str, str]:
+    """将分析模型输出拆成（概括, 解读）；无标记时全文视为概括。"""
+    raw = strip_sql_fences_from_analysis(
+        strip_nl2sql_analysis_section_headings((streamed_text or "").strip())
+    )
+    raw = strip_markdown_tables(raw)
+    if not raw:
+        return "", ""
+    marker = NL2SQL_INSIGHT_MARKER
+    if marker in raw:
+        left, right = raw.split(marker, 1)
+        return left.strip(), right.strip()
+    # 兼容模型把标记写成单独行前后空白
+    lines = raw.splitlines()
+    for i, line in enumerate(lines):
+        if line.strip() == marker:
+            return "\n".join(lines[:i]).strip(), "\n".join(lines[i + 1 :]).strip()
+    return raw.strip(), ""
+
+
+def build_nl2sql_program_table_block(plan: "Nl2sqlAnalysisStreamPlan") -> str:
+    """程序明细表 + 可选截断说明（不经分析模型）。"""
+    table = (plan.table_fallback or "").strip()
+    if not table:
+        return ""
+    shown = count_markdown_table_data_rows(table)
+    if shown <= 0:
+        shown = int(plan.analysis_prompt_row_count or 0) or len(plan.display_rows)
+    note = format_nl2sql_partial_rows_note(
+        total_row_count=int(plan.total_row_count),
+        shown_row_count=shown,
+    )
+    if note and note not in table:
+        return f"{table}\n\n{note}"
+    return table
+
+
+def assemble_nl2sql_decoupled_answer(
+    *,
+    summary: str,
+    table_block: str,
+    insight: str,
+    data_source_section: str = "",
+) -> str:
+    """按 概括 → 表 → 解读 → 数据来源 组装最终正文。"""
+    parts: list[str] = []
+    s = (summary or "").strip()
+    t = (table_block or "").strip()
+    ins = (insight or "").strip()
+    ds = (data_source_section or "").strip()
+    if s:
+        parts.append(s)
+    if t:
+        parts.append(t)
+    if ins:
+        parts.append(ins)
+    if ds and "**数据来源**" not in "\n".join(parts):
+        parts.append(ds)
+    return re.sub(r"\n{3,}", "\n\n", "\n\n".join(parts)).strip()
+
+
+async def iter_fake_stream_chunks(
+    text: str,
+    *,
+    delay_sec: float = 0.012,
+) -> AsyncIterator[str]:
+    """假流式：按行推进（表头+分隔行合并首包），用于程序表/数据来源。"""
+    body = text or ""
+    if not body:
+        return
+    lines = body.splitlines(keepends=True)
+    if not lines:
+        yield body
+        return
+    i = 0
+    if (
+        len(lines) >= 2
+        and _MARKDOWN_TABLE_ROW_RE.match(lines[0].rstrip("\n\r"))
+        and _MARKDOWN_TABLE_SEP_RE.match(lines[1].rstrip("\n\r"))
+    ):
+        yield lines[0] + lines[1]
+        i = 2
+        if delay_sec > 0:
+            await asyncio.sleep(delay_sec)
+    while i < len(lines):
+        yield lines[i]
+        i += 1
+        if delay_sec > 0 and i < len(lines):
+            await asyncio.sleep(delay_sec)
 
 
 @dataclass
@@ -1042,38 +1173,41 @@ def finalize_streamed_nl2sql_analysis(
     plan: Nl2sqlAnalysisStreamPlan,
     streamed_text: str,
 ) -> Nl2sqlSummarizeResult:
-    """流式结束后组装正文与 meta；无有效输出则回退 Markdown 表。"""
+    """流式结束后组装正文与 meta：程序表 + LLM 概括/解读；无有效散文则仅表。"""
     from app.llm.graphs.chatbot_nl2sql_data_source import (
         Nl2sqlDataSourceFacts,
-        append_data_source_section,
+        build_data_source_section,
     )
 
-    answer = strip_sql_fences_from_analysis(
-        strip_nl2sql_analysis_section_headings((streamed_text or "").strip())
-    )
-    llm_used = bool(answer)
-    if not answer:
-        answer = plan.table_fallback
-        llm_used = False
+    table_block = build_nl2sql_program_table_block(plan)
+    shown_n = count_markdown_table_data_rows(table_block)
+    if shown_n <= 0:
+        shown_n = int(plan.analysis_prompt_row_count or 0) or len(plan.display_rows)
+
+    summary, insight = split_nl2sql_analysis_prose(streamed_text)
+    llm_used = bool(summary or insight)
+    if not llm_used:
         logger.info(
             "chatbot.nl2sql_analysis fallback_to_table question=%s prompt_chars=%s",
             (plan.user_query or "")[:200],
             len(plan.user_content or ""),
         )
     else:
-        table_shown = count_markdown_table_data_rows(answer)
-        shown_fallback = int(plan.analysis_prompt_row_count or 0) or len(plan.display_rows)
-        shown_n = table_shown if table_shown > 0 else shown_fallback
-        answer = align_nl2sql_shown_count_claims(answer, shown_row_count=shown_n)
-        answer = ensure_nl2sql_partial_rows_note(
-            answer,
-            total_row_count=int(plan.total_row_count),
-            shown_row_count=shown_n,
-        )
-    answer = append_data_source_section(
-        answer,
-        Nl2sqlDataSourceFacts.from_dict(plan.data_source_facts),
+        summary = align_nl2sql_shown_count_claims(summary, shown_row_count=shown_n)
+        insight = align_nl2sql_shown_count_claims(insight, shown_row_count=shown_n)
+
+    ds_section = build_data_source_section(
+        Nl2sqlDataSourceFacts.from_dict(plan.data_source_facts)
     )
+    answer = assemble_nl2sql_decoupled_answer(
+        summary=summary,
+        table_block=table_block,
+        insight=insight,
+        data_source_section=ds_section,
+    )
+    if not answer:
+        answer = (plan.table_fallback or "").strip()
+
     logger.info(
         "智能客服 NL2SQL：已向用户返回整理结果（总行数=%s，展示行数=%s，llm_analysis=%s）。用户问题摘要=%s",
         plan.total_row_count,
@@ -1151,14 +1285,12 @@ def _build_analysis_user_content(
         f"{col_note}"
         f"（仅基于下列已给出行与列作答，勿臆造未给出的值；"
         f"勿建议用户补充字段、补充数据或扩大分析范围）。\n\n"
-        "【查询结果 · Markdown 表（已执行完的事实源）】\n"
+        "【查询结果 · Markdown 表（已执行完的事实源，仅供你阅读，不要照抄为输出表）】\n"
         f"{table_for_prompt}\n\n"
-        "请基于以上已执行结果按固定版式输出："
-        "开头直接一段概括 → 空一行后一张 Markdown 明细表 → 再空一行一段业务解读（无依据可省略）；"
-        f"明细表必须完整输出事实源中的全部 {len(prompt_rows)} 行，禁止再抽稀到更少行；"
-        "明细表表头须使用事实源中的中文列名（如已是「仪器类型/在线率(%)」等），"
-        "禁止改回 type/total/online 等英文字段名；"
-        "概括里若提到「展示条数」，必须与明细表行数一致，且等于上述事实源行数；"
+        "请基于以上已执行结果按固定版式输出（禁止输出 Markdown 表格，明细表由系统插入）："
+        f"先写一段概括；然后单独一行只写 {NL2SQL_INSIGHT_MARKER} ；"
+        "再写一段业务解读（无依据可省略解读，也可省略分隔符）；"
+        f"概括里若提到「展示条数」，必须等于事实源行数 {len(prompt_rows)}；"
         "严禁输出任何 #/##/### 标题行或单独成行的板块名；"
         "不要把版式说明里的词抄成标题；"
         "总行数大于事实源行数时，可在概括中写清命中总数，但不要把截断样本写成「全部明细」"
