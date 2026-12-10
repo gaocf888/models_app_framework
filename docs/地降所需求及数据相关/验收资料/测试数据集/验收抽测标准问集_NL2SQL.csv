@@ -1,0 +1,26 @@
+﻿id,type,question,category,expect_docs,expect_points,expect_tables,expect_metric_or_scope,pass_rule,latency_band,hit_docs_actual,hit_gold,result,latency_sec,notes
+S01,nl2sql,朝阳区最近一周分层标沉降最大的5个站点,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_fcb；t_station,period_subsidence_mm | cols:total_settle；data_time；area,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,行政区 JOIN + 周期沉降 Δ=末−初（负沉正弹）；站点用层位0标；按 Δ ASC 取 Top5（最负=沉降最大）；源金标=g01
+S02,nl2sql,通州区GNSS三维位移,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_gnss,gnss_displacement_3d | cols:displacement_3d,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,勿链到 fcb.total_settle；源金标=g02
+S03,nl2sql,监测点沉降,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_fcb,period_subsidence_mm | cols:total_settle,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,泛化沉降默认分层标；周期用末−初；源金标=g03
+S04,nl2sql,本季度大兴区地下水埋深变化,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_dxswj；t_station,groundwater_depth | cols:deep；elevation,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,勿用 fcb.total_settle 表示水位；源金标=g04
+S05,nl2sql,F8站点昨日 total_settle,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_fcb,station_id=F8 | cols:total_settle；data_time,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,站点解析；若问站点代表沉降应优先层位0标（如 F8-10）；源金标=g05
+S06,nl2sql,周村分层标最新沉降,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_fcb,station_name=F8(周村),可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,括号别名；站点代表沉降用层位0；源金标=g06
+S07,nl2sql,本月海淀区基岩标周期沉降,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_jyb；t_station,cols:total_settle,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,基岩标表；周期 Δ=末−初；源金标=g07
+S08,nl2sql,上季度通州区沉降并带上地下水辅助数据,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_fcb；t_data_wash_dxswj；t_station,,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,季报类多表；同 project_name；源金标=g08
+S09,nl2sql,平谷区孔隙水压力,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_kxsylj,pore_pressure | cols:pressure,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,；源金标=g09
+S10,nl2sql,朝阳区气象站降水量,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_qxz；t_station,meteo_rain | cols:real_time_rain,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,；源金标=g10
+S11,nl2sql,光纤沉降量,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_gq,fiber_settle | cols:total_settle,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,；源金标=g11
+S12,nl2sql,大兴机场北最近三天沉降,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_fcb,station_id=JCBZ,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,中文站名；源金标=g12
+S13,nl2sql,各行政区本周平均沉降量排名,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_fcb；t_station,cols:area；total_settle,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,聚合 + JOIN；行政区平均周期沉降用层位0后聚合；源金标=g13
+S14,nl2sql,顺义区 GNSS 水平位移,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_gnss；t_station,gnss_displacement_2d | cols:displacement_2d,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,；源金标=g14
+S15,nl2sql,昨天全市分层标站点沉降快照,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_fcb,cols:total_settle；data_time,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,日报类；时间规则；源金标=g15
+S16,nl2sql,昌平区光纤沉降量,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_gq；t_station,fiber_settle | cols:total_settle,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,光纤主表；源金标=g16
+S17,nl2sql,房山区基岩标本季度回弹量,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_jyb；t_station,period_rebound_mm | cols:total_settle,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,回弹语义：Δ=末−初 且 Δ>0；源金标=g17
+S18,nl2sql,密云区地下水水位埋深,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_dxswj；t_station,groundwater_depth | cols:deep,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,；源金标=g18
+S19,nl2sql,延庆区昨天平均气温,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_qxz；t_station,meteo_temp | cols:temp,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,；源金标=g19
+S20,nl2sql,HSL01站点GNSS位移,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_gnss,gnss_displacement_3d | station_id=HSL01,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,；源金标=g20
+S21,nl2sql,近一年通州区地面沉降变化,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_fcb；t_station,period_subsidence_mm,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,长周期时间窗；Δ=末−初；源金标=g21
+S22,nl2sql,上季度朝阳区沉降量最大的站点,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_fcb；t_station,period_subsidence_mm,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,沉降量最大=Δ最负（ORDER BY ASC）；层位0；负沉正弹；源金标=g22
+S23,nl2sql,门头沟区分层标沉降与降水关系,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_fcb；t_data_wash_qxz；t_station,,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,多表 JOIN 季报类；源金标=g23
+S24,nl2sql,石景山区孔压监测数据,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_kxsylj；t_station,pore_pressure | cols:pressure,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,；源金标=g24
+S25,nl2sql,怀柔区监测点最新累计值,NL2SQL正例,,可执行只读SQL；对象在白名单；结果口径符合提问意图,t_data_wash_fcb；t_station,point_subsidence_mm,可执行+白名单内+口径正确 计通过；正确率目标≥85%,接入≤5秒；分析生成≤10秒,,,,,；源金标=g25
