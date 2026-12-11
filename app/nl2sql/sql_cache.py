@@ -125,8 +125,8 @@ def compute_nl2sql_policy_fp(*, analysis_type: str | None) -> str:
                 schema_link_catalog_mode(),
                 table_allowlist_fingerprint(),
                 semantic_version,
-                # v4：GNSS/气象 station_name=t_station.name 也强制改写为站码 OR JOIN
-                "device_identity_v4",
+                # v5：GNSS/气象 station_name=t_station.code 等非法 JOIN 也强制改写
+                "device_identity_v5",
             ]
         )
     except Exception:  # noqa: BLE001

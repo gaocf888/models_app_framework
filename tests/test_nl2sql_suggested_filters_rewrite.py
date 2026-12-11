@@ -206,6 +206,28 @@ def test_rewrite_qxz_naive_station_name_join() -> None:
     assert "w.station_name = s.name" not in out.replace("\n", " ")
 
 
+def test_rewrite_gnss_station_name_eq_code_join() -> None:
+    """通州 GNSS：LLM 写成 station_name=t_station.code 时须改成权威站码 OR JOIN。"""
+    from app.nl2sql.suggested_filters_rewrite import rewrite_engineering_site_join
+
+    sql = (
+        "SELECT DISTINCT ON (g.station_name) g.station_name, g.data_time, g.displacement_3d "
+        "FROM t_data_wash_gnss AS g JOIN t_station AS s "
+        "ON g.station_name = s.code "
+        "WHERE s.area = '通州区' "
+        "ORDER BY g.station_name, g.data_time DESC"
+    )
+    out, notes = rewrite_engineering_site_join(sql)
+    assert "rewrite_site_join:gnss" in notes
+    assert "s.code" not in out.lower() or "g.station_name = s.code" not in out.replace(" ", "").lower()
+    assert "ON g.station_name = s.code" not in out
+    assert "substring" in out.lower()
+    assert "s.name = g.station_name" in out or "s.name=g.station_name" in out.replace(" ", "")
+    assert "OR" in out
+    # 改写后不应再留下非法等值 JOIN 键
+    assert not re.search(r"(?i)\bg\.station_name\s*=\s*s\.code\b", out)
+
+
 def test_e2e_chaoyang_dxswj_catalog_rewrite(monkeypatch: pytest.MonkeyPatch) -> None:
     """朝阳区地下水站点清单：链接全量覆盖 + 改写后 IN 含 F27/F28/F29。"""
     monkeypatch.setenv("NL2SQL_BUSINESS_DOMAIN", "subsidence")
