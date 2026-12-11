@@ -338,7 +338,13 @@ def _engineering_site_device(sql: str) -> str | None:
 
 
 def rewrite_engineering_site_join(sql: str) -> tuple[str, list[str]]:
-    """GNSS / 气象：把 project_name = t_station.name 改成 station_name / 站码 JOIN。"""
+    """GNSS / 气象：把错误或半对 JOIN 改成 wash_t_station_join_sql（等值或站码 OR）。
+
+    覆盖两类 ON：
+    1) ``wash.project_name = t_station.name``（误用工程总名，分层标抄袭写法）；
+    2) ``wash.station_name = t_station.name``（列选对但仍缺站码回退，如 F2-望京 vs F2(望京)）。
+    已是权威 OR/站码形式时不重复改写。
+    """
     from app.analysis_agent.deterministics.coverage import wash_t_station_join_sql
 
     notes: list[str] = []
@@ -350,14 +356,23 @@ def rewrite_engineering_site_join(sql: str) -> tuple[str, list[str]]:
     wash_alias = _find_table_alias(rewritten, table) or table
     st_alias = _find_table_alias(rewritten, "t_station") or "t_station"
     new_on = wash_t_station_join_sql(wash_alias, st_alias, device)
+    compact = re.sub(r"\s+", "", rewritten)
+    if re.sub(r"\s+", "", new_on) in compact:
+        return rewritten, notes
     patterns = [
+        # 误用 project_name
         rf"{re.escape(wash_alias)}\.project_name\s*=\s*{re.escape(st_alias)}\.name",
         rf"{re.escape(st_alias)}\.name\s*=\s*{re.escape(wash_alias)}\.project_name",
         rf"{re.escape(table)}\.project_name\s*=\s*t_station\.name",
         rf"t_station\.name\s*=\s*{re.escape(table)}\.project_name",
+        # 半对：station_name 等值（无站码 OR）
+        rf"{re.escape(wash_alias)}\.station_name\s*=\s*{re.escape(st_alias)}\.name",
+        rf"{re.escape(st_alias)}\.name\s*=\s*{re.escape(wash_alias)}\.station_name",
+        rf"{re.escape(table)}\.station_name\s*=\s*t_station\.name",
+        rf"t_station\.name\s*=\s*{re.escape(table)}\.station_name",
     ]
     for pat in patterns:
-        new_sql, n = re.subn(rf"(?is){pat}", new_on, rewritten)
+        new_sql, n = re.subn(rf"(?is){pat}", new_on, rewritten, count=1)
         if n:
             rewritten = new_sql
             notes.append(f"rewrite_site_join:{device}")

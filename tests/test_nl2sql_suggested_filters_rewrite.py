@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -165,6 +166,44 @@ def test_rewrite_qxz_join_uses_station_code() -> None:
     assert "w.project_name = s.name" not in out
     assert "F21-气象站" in out
     assert any(n.startswith("rewrite_site_join:qxz") for n in notes)
+
+
+def test_rewrite_gnss_naive_station_name_join_adds_site_code_or() -> None:
+    """F2-望京 vs F2(望京)：半对 station_name=name JOIN 须升成站码 OR。"""
+    from app.nl2sql.suggested_filters_rewrite import rewrite_engineering_site_join
+
+    sql = (
+        "SELECT DISTINCT ON (station_name) t_data_wash_gnss.station_name, "
+        "t_data_wash_gnss.data_time, t_data_wash_gnss.displacement_3d, t_station.area "
+        "FROM t_data_wash_gnss JOIN t_station "
+        "ON t_data_wash_gnss.station_name = t_station.name "
+        "WHERE t_station.area = '朝阳区' AND t_data_wash_gnss.station_name = 'F2-望京' "
+        "ORDER BY station_name, data_time DESC"
+    )
+    out, notes = rewrite_engineering_site_join(sql)
+    compact = re.sub(r"\s+", "", out)
+    assert "rewrite_site_join:gnss" in notes
+    assert "ON t_data_wash_gnss.station_name = t_station.name" not in out
+    assert "substring" in out.lower()
+    assert "t_station.name=t_data_wash_gnss.station_name" in compact or (
+        "t_station.name = t_data_wash_gnss.station_name" in out
+    )
+    assert "OR" in out
+    # 幂等：权威形式不再二次改写
+    out2, notes2 = rewrite_engineering_site_join(out)
+    assert out2 == out
+    assert notes2 == []
+
+
+def test_rewrite_qxz_naive_station_name_join() -> None:
+    sql = (
+        "SELECT w.temp FROM t_data_wash_qxz AS w "
+        "JOIN t_station AS s ON w.station_name = s.name WHERE s.area = '通州区'"
+    )
+    out, notes = rewrite_sql_with_suggested_filters(sql, None)
+    assert any(n.startswith("rewrite_site_join:qxz") for n in notes)
+    assert "split_part" in out.lower()
+    assert "w.station_name = s.name" not in out.replace("\n", " ")
 
 
 def test_e2e_chaoyang_dxswj_catalog_rewrite(monkeypatch: pytest.MonkeyPatch) -> None:
