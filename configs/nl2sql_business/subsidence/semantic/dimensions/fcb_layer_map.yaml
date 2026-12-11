@@ -1485,49 +1485,49 @@ entries:
   district_raw: 朝阳
   depth_m: 3.3
   monitor_layer: 0
-- project_name: F7(榆垡）
+- project_name: F7(榆垡)
   station_name: J27-1
   borehole_type: 基岩标孔
   district_raw: 大兴
   depth_m: null
   monitor_layer: 4
-- project_name: F7(榆垡）
+- project_name: F7(榆垡)
   station_name: F7-1
   borehole_type: 分层标孔
   district_raw: 大兴
   depth_m: 205.0
   monitor_layer: null
-- project_name: F7(榆垡）
+- project_name: F7(榆垡)
   station_name: F7-2
   borehole_type: 分层标孔
   district_raw: 大兴
   depth_m: 170.0
   monitor_layer: 3
-- project_name: F7(榆垡）
+- project_name: F7(榆垡)
   station_name: F7-3
   borehole_type: 分层标孔
   district_raw: 大兴
   depth_m: 116.0
   monitor_layer: 2
-- project_name: F7(榆垡）
+- project_name: F7(榆垡)
   station_name: F7-4
   borehole_type: 分层标孔
   district_raw: 大兴
   depth_m: 82.0
   monitor_layer: null
-- project_name: F7(榆垡）
+- project_name: F7(榆垡)
   station_name: F7-5
   borehole_type: 分层标孔
   district_raw: 大兴
   depth_m: 53.0
   monitor_layer: 1
-- project_name: F7(榆垡）
+- project_name: F7(榆垡)
   station_name: F7-6
   borehole_type: 分层标孔
   district_raw: 大兴
   depth_m: 27.0
   monitor_layer: null
-- project_name: F7(榆垡）
+- project_name: F7(榆垡)
   station_name: F7-7
   borehole_type: 分层标孔
   district_raw: 大兴
