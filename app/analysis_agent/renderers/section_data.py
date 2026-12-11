@@ -459,6 +459,18 @@ def _district_name_from_slot(slot_id: str) -> str:
     return _DISTRICT_ID_TO_NAME.get(suffix, "")
 
 
+def _area_dominate_from_avg(avg: float | None) -> str:
+    """行政区主导方向：由该区站点周期变化量均值符号判定（负沉降、正回弹）。"""
+    if avg is None:
+        return "主导方向待补充"
+    word = movement_word(avg)
+    if word == "沉降":
+        return "以沉降为主"
+    if word == "回弹":
+        return "以回弹为主"
+    return "基本持平"
+
+
 def _append_area_rank_facts(lines: list[str], rows: list[dict]) -> None:
     for row in rows:
         if not isinstance(row, dict):
@@ -468,10 +480,11 @@ def _append_area_rank_facts(lines: list[str], rows: list[dict]) -> None:
             continue
         avg = _numeric(row.get("avg_delta_mm"))
         n = int(row.get("station_count") or 0)
-        avg_txt = format_mm(avg, signed=True) + "毫米" if avg is not None else "待补充"
+        direction = _area_dominate_from_avg(avg)
         lines.append(
-            f"- {area} {n}座，平均沉降量{avg_txt}"
-            f"（表图负数表示沉降、正数表示回弹；正文只写中文沉降/回弹，禁止写Δ）"
+            f"- {area} {n}座，{direction}"
+            f"（由该区监测站周期变化量均值符号判定：负沉降、正回弹；"
+            f"正文只写主导方向与座数，禁止写各区毫米均值）"
         )
 
 

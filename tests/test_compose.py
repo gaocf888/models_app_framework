@@ -194,12 +194,15 @@ def test_quarterly_compose_districts_and_layers() -> None:
     assert "avg_delta_mm" in (city_tbl.get("column_keys") or [])
     assert not any(c.get("id") == "c_city_area_bar" for c in spec.charts)
     assert any(c.get("chart_type") == "map_placeholder" for c in spec.charts)
-    assert not any(str(c.get("id") or "").startswith("c_district_bar") for c in spec.charts)
-    assert not any(str(c.get("id") or "").startswith("c_layer_bar") for c in spec.charts)
+    district_bars = [
+        c for c in spec.charts if str(c.get("id") or "").startswith("c_district_bar")
+    ]
+    assert district_bars, "季报应恢复各行政区柱状图"
     assert not any(
         c.get("id") == "c_district_bar__haidian" or str(c.get("id") or "").endswith("__haidian")
-        for c in spec.charts
-    )
+        for c in district_bars
+    ), "海淀区仍按板块 skip_iterate_ids 不挂柱图"
+    assert not any(str(c.get("id") or "").startswith("c_layer_bar") for c in spec.charts)
     annex_titles = {c.id: c.title for c in spec.chapters if c.id.startswith("annex_layer__")}
     assert annex_titles["annex_layer__l01"].startswith("附表2")
     assert annex_titles["annex_layer__l12"].startswith("附表3")
@@ -218,6 +221,11 @@ def test_quarterly_compose_districts_and_layers() -> None:
     assert "巡查" in (preface.narrative_instruction or "")
     city = next(c for c in spec.chapters if c.id == "city_plain")
     assert "最大" in " ".join(city.outline or [])
+    city_outline = " ".join(city.outline or [])
+    assert "以沉降为主" in city_outline or "以回弹为主" in city_outline
+    city_inst = city.narrative_instruction or ""
+    assert "以沉降为主" in city_inst and "以回弹为主" in city_inst
+    assert "禁止输出各行政区平均沉降量" in city_inst
     assert any(c.get("id") == "c_city_map" for c in spec.charts)
     key = next(c for c in spec.chapters if c.id == "key_area")
     assert key.title.startswith("四、")

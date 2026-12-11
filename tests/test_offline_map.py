@@ -449,9 +449,15 @@ def test_yearly_city_plain_also_drops_area_bar() -> None:
     assert any(c.get("id") == "c_city_map" for c in spec.charts)
 
 
-def test_quarterly_yearly_drop_district_and_layer_bars() -> None:
-    for analysis_type in ("subsidence_quarterly", "subsidence_yearly"):
-        spec = load_report_spec(analysis_type)
-        assert spec is not None
-        assert not any(str(c.get("id") or "").startswith("c_district_bar") for c in spec.charts)
-        assert not any(str(c.get("id") or "").startswith("c_layer_bar") for c in spec.charts)
+def test_quarterly_restores_district_bars_keeps_layer_bars_off() -> None:
+    spec = load_report_spec("subsidence_quarterly")
+    assert spec is not None
+    assert any(str(c.get("id") or "").startswith("c_district_bar") for c in spec.charts)
+    assert not any(str(c.get("id") or "").startswith("c_layer_bar") for c in spec.charts)
+
+
+def test_yearly_still_drops_district_and_layer_bars() -> None:
+    spec = load_report_spec("subsidence_yearly")
+    assert spec is not None
+    assert not any(str(c.get("id") or "").startswith("c_district_bar") for c in spec.charts)
+    assert not any(str(c.get("id") or "").startswith("c_layer_bar") for c in spec.charts)
