@@ -1111,7 +1111,11 @@ class ChatbotLangGraphRunner:
                     rc_list = state.get("rag_citations")
                     rag_kw = [x for x in rc_list if isinstance(x, dict)] if isinstance(rc_list, list) else None
                     self._conv.append_assistant_message(
-                        req.user_id, req.session_id, full, rag_citations=rag_kw
+                        req.user_id,
+                        req.session_id,
+                        full,
+                        rag_citations=rag_kw,
+                        meta=self._assistant_persist_meta(state),
                     )
                 state["status"] = "answered"
             return {"extra": extra, "full": full}
@@ -1726,6 +1730,15 @@ class ChatbotLangGraphRunner:
         )
         return route
 
+    @staticmethod
+    def _assistant_persist_meta(state: ChatbotGraphState) -> dict[str, Any] | None:
+        """落库用消息 meta（目前仅 intent_label，供历史接口与 finished.meta 对齐）。"""
+        label = state.get("intent_label")
+        if label is None:
+            return None
+        s = str(label).strip()
+        return {"intent_label": s} if s else None
+
     def _persist_success(
         self,
         state: ChatbotGraphState,
@@ -1752,7 +1765,13 @@ class ChatbotLangGraphRunner:
             rag_kw: list[dict[str, Any]] | None = (
                 [x for x in rc_list if isinstance(x, dict)] if isinstance(rc_list, list) else None
             )
-            self._conv.append_assistant_message(req.user_id, req.session_id, content, rag_citations=rag_kw)
+            self._conv.append_assistant_message(
+                req.user_id,
+                req.session_id,
+                content,
+                rag_citations=rag_kw,
+                meta=self._assistant_persist_meta(state),
+            )
             if (
                 not is_partial
                 and self._anaphora_slots_enabled
@@ -1830,7 +1849,11 @@ class ChatbotLangGraphRunner:
                 [x for x in rc_list if isinstance(x, dict)] if isinstance(rc_list, list) else None
             )
             self._conv.append_assistant_message(
-                req.user_id, req.session_id, f"[partial] {partial}", rag_citations=rag_kw
+                req.user_id,
+                req.session_id,
+                f"[partial] {partial}",
+                rag_citations=rag_kw,
+                meta=self._assistant_persist_meta(state),
             )
 
     async def _fill_suggested_questions(self, state: ChatbotGraphState, req: ChatRequest, answer_text: str) -> None:

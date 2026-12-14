@@ -28,6 +28,16 @@ def _redis_append_wait_seconds() -> float:
     return ms / 1000.0
 
 
+def _attach_message_extras(row: Dict[str, Any], src: Dict[str, Any]) -> None:
+    """把 rag_citations / meta 从原始记录拷到对外行（读路径与 delete 重建共用）。"""
+    rc = src.get("rag_citations")
+    if isinstance(rc, list):
+        row["rag_citations"] = rc
+    meta = src.get("meta")
+    if isinstance(meta, dict) and meta:
+        row["meta"] = dict(meta)
+
+
 class ConversationStore:
     """
     会话存储抽象的内存实现。
@@ -88,6 +98,7 @@ class ConversationStore:
         content: str,
         *,
         rag_citations: List[Dict[str, Any]] | None = None,
+        meta: Dict[str, Any] | None = None,
     ) -> None:
         key = (user_id, session_id)
         messages = self._data.setdefault(key, [])
@@ -95,6 +106,8 @@ class ConversationStore:
         rec: Dict[str, Any] = {"role": role, "content": content, "ts": now}
         if rag_citations is not None:
             rec["rag_citations"] = rag_citations
+        if isinstance(meta, dict) and meta:
+            rec["meta"] = dict(meta)
         messages.append(rec)
         self._last_updated[key] = now
         # 历史裁剪：只保留最近 _max_history 条
@@ -404,15 +417,20 @@ class RedisConversationStore(ConversationStore):
         content: str,
         *,
         rag_citations: List[Dict[str, Any]] | None = None,
+        meta: Dict[str, Any] | None = None,
     ) -> None:
         if self._redis is None:
-            return super().append_message(user_id, session_id, role, content, rag_citations=rag_citations)
+            return super().append_message(
+                user_id, session_id, role, content, rag_citations=rag_citations, meta=meta
+            )
         key = f"{self._key_prefix}{user_id}:{session_id}"
         now = time.time()
         now_ms = int(now * 1000)
         entry: Dict[str, Any] = {"role": role, "content": content, "ts": now}
         if rag_citations is not None:
             entry["rag_citations"] = rag_citations
+        if isinstance(meta, dict) and meta:
+            entry["meta"] = dict(meta)
         payload = json.dumps(entry, ensure_ascii=False)
         await self._redis.rpush(key, payload)
         if self._ttl_seconds > 0:
@@ -470,16 +488,21 @@ class RedisConversationStore(ConversationStore):
         content: str,
         *,
         rag_citations: List[Dict[str, Any]] | None = None,
+        meta: Dict[str, Any] | None = None,
     ) -> None:
         """
         为了兼容当前同步接口，这里在有 Redis 时使用 fire-and-forget 的方式调度异步写入；
         若没有 Redis 或导入失败，则退回到内存实现。
         """
         if self._redis is None or self._loop is None:
-            return super().append_message(user_id, session_id, role, content, rag_citations=rag_citations)
+            return super().append_message(
+                user_id, session_id, role, content, rag_citations=rag_citations, meta=meta
+            )
         # 将异步写入调度到专用事件循环线程，fire-and-forget
         fut = asyncio.run_coroutine_threadsafe(
-            self._append_message_async(user_id, session_id, role, content, rag_citations=rag_citations),
+            self._append_message_async(
+                user_id, session_id, role, content, rag_citations=rag_citations, meta=meta
+            ),
             self._loop,
         )
         wait_s = _redis_append_wait_seconds()
@@ -522,9 +545,7 @@ class RedisConversationStore(ConversationStore):
                         "content": c if isinstance(c, str) else str(c),
                         "ts": obj.get("ts"),
                     }
-                    rc = obj.get("rag_citations")
-                    if isinstance(rc, list):
-                        row["rag_citations"] = rc
+                    _attach_message_extras(row, obj)
                     out.append(row)
         return out
 
@@ -561,9 +582,7 @@ class RedisConversationStore(ConversationStore):
                         "content": c if isinstance(c, str) else str(c),
                         "ts": obj.get("ts"),
                     }
-                    rc = obj.get("rag_citations")
-                    if isinstance(rc, list):
-                        row["rag_citations"] = rc
+                    _attach_message_extras(row, obj)
                     out.append(row)
         return out
 
@@ -745,9 +764,7 @@ class RedisConversationStore(ConversationStore):
                         "content": c if isinstance(c, str) else str(c),
                         "ts": obj.get("ts"),
                     }
-                    rc = obj.get("rag_citations")
-                    if isinstance(rc, list):
-                        row["rag_citations"] = rc
+                    _attach_message_extras(row, obj)
                     items.append(row)
         new_items: List[Dict[str, Any]] = []
         found = False
@@ -773,9 +790,7 @@ class RedisConversationStore(ConversationStore):
         pipe.delete(key)
         for obj in new_items:
             body: Dict[str, Any] = {"role": obj["role"], "content": obj["content"], "ts": obj["ts"]}
-            rc = obj.get("rag_citations")
-            if isinstance(rc, list):
-                body["rag_citations"] = rc
+            _attach_message_extras(body, obj)
             payload = json.dumps(body, ensure_ascii=False)
             pipe.rpush(key, payload)
         if self._ttl_seconds > 0:

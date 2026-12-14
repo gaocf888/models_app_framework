@@ -390,6 +390,12 @@ class ConversationArchiveStore:
                     rc = meta.get("rag_citations")
                     if isinstance(rc, list):
                         row["rag_citations"] = rc
+                    # 对外消息 meta：不含 rag_citations（仍走顶层字段）
+                    public_meta = {
+                        k: v for k, v in meta.items() if k != "rag_citations" and v is not None
+                    }
+                    if public_meta:
+                        row["meta"] = public_meta
                 out.append(row)
             return out
         except Exception as exc:  # noqa: BLE001

@@ -39,14 +39,20 @@ class ConversationManager:
         session_id: str,
         content: str,
         rag_citations: List[Dict[str, Any]] | None = None,
+        meta: Dict[str, Any] | None = None,
     ) -> None:
         u, s = validate_pair(user_id, session_id)
         # 落库只保留稳定 original_content_url；短时 original_preview_url 在读取/结束帧再签发
         from app.rag.original_preview import strip_rag_citation_preview_urls
 
         persist_cites = strip_rag_citation_preview_urls(rag_citations)
-        self._store.append_message(u, s, role="assistant", content=content, rag_citations=persist_cites)
-        self._archive_message(u, s, role="assistant", content=content, rag_citations=persist_cites)
+        persist_meta = dict(meta) if isinstance(meta, dict) and meta else None
+        self._store.append_message(
+            u, s, role="assistant", content=content, rag_citations=persist_cites, meta=persist_meta
+        )
+        self._archive_message(
+            u, s, role="assistant", content=content, rag_citations=persist_cites, meta=persist_meta
+        )
 
     def get_recent_history(self, user_id: str, session_id: str, limit: int = 20) -> List[dict]:
         u, s = validate_pair(user_id, session_id)
@@ -77,6 +83,9 @@ class ConversationManager:
             rc = m.get("rag_citations")
             if isinstance(rc, list):
                 row["rag_citations"] = rc
+            msg_meta = m.get("meta")
+            if isinstance(msg_meta, dict) and msg_meta:
+                row["meta"] = dict(msg_meta)
             merged.append(row)
         merged.sort(key=lambda x: float(x.get("ts") or 0.0))
         if limit is None:
@@ -187,6 +196,7 @@ class ConversationManager:
         role: str,
         content: str,
         rag_citations: List[Dict[str, Any]] | None = None,
+        meta: Dict[str, Any] | None = None,
     ) -> None:
         arch = get_archive_store()
         if not arch.enabled:
@@ -195,9 +205,9 @@ class ConversationManager:
             snap = self._store.get_session_title_snapshot(user_id, session_id)
             history = self._store.get_recent_history(user_id, session_id, limit=1)
             ts = history[-1].get("ts") if history else None
-            meta: Dict[str, Any] = {}
+            meta_out: Dict[str, Any] = dict(meta) if isinstance(meta, dict) else {}
             if rag_citations is not None:
-                meta["rag_citations"] = rag_citations
+                meta_out["rag_citations"] = rag_citations
             arch.archive_message(
                 user_id=user_id,
                 session_id=session_id,
@@ -206,7 +216,7 @@ class ConversationManager:
                 ts=ts,
                 title=str(snap.get("title") or ""),
                 title_source=str(snap.get("title_source") or "off"),
-                meta=meta,
+                meta=meta_out or None,
             )
         except Exception:
             # 归档失败不影响在线会话主路径。

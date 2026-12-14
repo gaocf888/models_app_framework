@@ -96,6 +96,18 @@ class ChatRequest(BaseModel):
         return out
 
 
+class SessionMessageMeta(BaseModel):
+    """历史消息侧元信息（与流式 finished.meta 部分字段对齐）。"""
+
+    intent_label: str | None = Field(
+        None,
+        description=(
+            "意图标签，与流式 finished.meta.intent_label 同形（如 data_query / kb_qa）。"
+            "前端可据此隐藏 data_query 的知识来源；旧消息可能为空。"
+        ),
+    )
+
+
 class SessionMessageItem(BaseModel):
     """会话单条消息（与 Redis/内存存储字段一致）。"""
 
@@ -125,6 +137,10 @@ class SessionMessageItem(BaseModel):
             "original_content_url 为稳定对象引用；original_preview_url 为短时预签名预览 URL。"
             "非 RAG/非 assistant 路径为空列表。"
         ),
+    )
+    meta: SessionMessageMeta | None = Field(
+        None,
+        description="消息元信息（如 intent_label）；旧消息或非 chatbot 落库路径可能为 null",
     )
     ts: float | None = Field(None, description="写入时时间戳（秒，可能为空）")
 

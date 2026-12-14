@@ -60,6 +60,7 @@ from app.models.chatbot import (
     SessionMessageDeleteResponse,
     SessionMessagesDeleteRequest,
     SessionMessageItem,
+    SessionMessageMeta,
     SessionMessagesResponse,
     SessionTitlePatchRequest,
     SessionTitlePatchResponse,
@@ -99,6 +100,16 @@ def _session_message_rag_citations(raw: Any) -> list[dict[str, Any]]:
     # 历史读取时按稳定 original_content_url 重新签发 short-lived original_preview_url，并补齐 preview_url
     enriched = enrich_rag_citations_with_preview(filter_rag_citation_dicts(out))
     return ensure_citation_preview_urls(enriched)
+
+
+def _session_message_meta(raw: Any) -> SessionMessageMeta | None:
+    """将存储中的 meta 规范为 API 模型（目前仅暴露 intent_label）。"""
+    if not isinstance(raw, dict):
+        return None
+    label = raw.get("intent_label")
+    if not isinstance(label, str) or not label.strip():
+        return None
+    return SessionMessageMeta(intent_label=label.strip())
 
 
 def _delete_messages_by_ids(user_id: str, session_id: str, message_ids: list[str]) -> SessionMessageDeleteResponse:
@@ -564,6 +575,7 @@ async def get_session_messages(
         助手消息在 RAG 路径下可含 `rag_citations`（含 `ref_index`、`original_content_url`、
         `original_preview_url`、`preview_url` 等，与流式 `finished.meta.rag_citations` 同形；
         历史读取时会重新签发 original_preview_url 并补齐 preview_url）。
+        助手消息可含 `meta.intent_label`（与流式 `finished.meta.intent_label` 同形；旧消息可能为 null）。
         正文 `content` 中可能出现 `[n]` 内联引用，解析方式同 `/chat/stream` 文档「RAG 内联引用」一节。
 
     Raises:
@@ -591,6 +603,7 @@ async def get_session_messages(
                 original_image_urls=original_image_urls,
                 processed_image_urls=processed_image_urls,
                 rag_citations=_session_message_rag_citations(m.get("rag_citations")),
+                meta=_session_message_meta(m.get("meta")),
                 ts=m.get("ts"),
             )
         )
