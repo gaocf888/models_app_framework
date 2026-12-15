@@ -189,7 +189,7 @@
           <table class="data" id="tbl">
             <thead>
               <tr>
-                <th>文档名</th><th>分类</th><th>状态</th><th>格式</th><th>切块</th><th>大小</th><th>更新</th><th>操作</th>
+                <th>文档名</th><th>版本</th><th>分类</th><th>状态</th><th>格式</th><th>切块</th><th>大小</th><th>更新</th><th>操作</th>
               </tr>
             </thead>
             <tbody></tbody>
@@ -491,6 +491,7 @@
       const tr = document.createElement("tr");
       const td = (t) => { const x = document.createElement("td"); x.textContent = t; return x; };
       tr.appendChild(td(doc.doc_name || ""));
+      tr.appendChild(td(doc.doc_version || ""));
       tr.appendChild(td(doc.namespace || ""));
       const tdSt = document.createElement("td");
       const badge = document.createElement("span");
