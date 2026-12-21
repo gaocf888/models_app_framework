@@ -8,6 +8,20 @@
 #   quay.io/ascend/vllm-ascend:v0.23.0-310p（CANN 9.1.0 / Python 3.12）
 # 旧线回退：v0.10.0rc1-310p（CANN 8.2.RC1 / Python 3.11）须整线 HDK 配套
 #
+# ---------------------------------------------------------------------------
+# [可选] 昇腾 910B（Atlas 800I A2 / 800T A2，8×910B 64GB）—— 默认不启用
+# ---------------------------------------------------------------------------
+# 切换方式：在 vllm-deploy/.env 中设置 BASE_IMAGE（无需改本文件），或把下方 ARG 默认值替换。
+# 910B 属 Atlas A2，须用「不带 -310p 后缀」的 A2 镜像（-a3 为 A3、-310p 为 300I Duo，勿混用）：
+#   quay.io/ascend/vllm-ascend:v0.23.0                 # A2 / Ubuntu 22.04 / Python 3.12 / CANN 9.1.0 / SOC_VERSION=ascend910b1
+#   quay.io/ascend/vllm-ascend:v0.23.0-openeuler       # A2 / openEuler 版
+#   quay.io/ascend/vllm-ascend:v0.23.0.post1           # 同线补丁版（官方文档当前推荐 tag，可选）
+# 镜像基座：quay.io/ascend/cann:9.1.0-910b-ubuntu22.04-py3.12；torch 2.10.0 / torch_npu 2.10.0.post4 / triton-ascend 3.2.2
+# 国内拉取：swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/quay.io/ascend/vllm-ascend:v0.23.0（拉取后 docker tag 回原名）
+# 宿主机须换 910B 配套 HDK：驱动 Ascend-hdk-910b-npu-driver_26.1.1 + 固件 Ascend-hdk-910b-npu-firmware_9.0.0.9.220
+#   + Ascend Docker Runtime 26.1.0（详见 vllm-deploy/README.md「昇腾 910B 8 卡部署」）
+# 本文件构建逻辑（探测带 torch 的厂商 Python、仅装 extras）对 A2 镜像同样适用，无需改动。
+#
 # 说明（勿与沐曦 Dockerfile-mx 混淆）：
 # - 宿主机：昇腾 / 沐曦现场均可为麒麟 V10；宿主机 OS ≠ 容器底座 OS。
 # - 本 Dockerfile 面向官方 vllm-ascend 镜像（多为 Ubuntu 系），容器内优先 apt。
@@ -19,6 +33,7 @@
 # =============================================================================
 
 ARG BASE_IMAGE=quay.io/ascend/vllm-ascend:v0.23.0-310p
+# [910B 8 卡，默认注释] ARG BASE_IMAGE=quay.io/ascend/vllm-ascend:v0.23.0
 FROM ${BASE_IMAGE}
 
 ARG VLLM_REQUIREMENTS_PROFILE=extras

@@ -8,6 +8,19 @@
 # 前置：宿主机已装 NPU 驱动 26.1.1 + 固件 9.0.0.9.220 + Ascend Docker Runtime 26.1.0
 # 默认底座：quay.io/ascend/vllm-ascend:v0.23.0-310p（CANN 9.1.0；与 MinerU / app 同底座）
 # 四卡切分（Atlas 300I Duo ×4）：本栈默认设备 0,1,2,3（物理卡0+卡1）
+#
+# -----------------------------------------------------------------------------
+# [可选] 昇腾 910B 8 卡（Atlas 800I A2 / 800T A2，单卡 64GB HBM）—— 默认注释，仍以 310P 为默认
+# -----------------------------------------------------------------------------
+# 1) 宿主机（910B 专用包，勿用 310p 包）：
+#      驱动  Ascend-hdk-910b-npu-driver_26.1.1_linux-<aarch64|x86-64>.run
+#      固件  Ascend-hdk-910b-npu-firmware_9.0.0.9.220.run
+#      Runtime Ascend-docker-runtime_26.1.0_linux-<aarch64|x86_64>.run
+# 2) 镜像：.env 设 BASE_IMAGE=quay.io/ascend/vllm-ascend:v0.23.0（A2，CANN 9.1.0 / Python 3.12）
+# 3) 设备：8 卡全给 vLLM → .env 设 ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
+#    （910B 每个 davinci 设备 = 1 张物理卡；与 300I Duo「1 卡 2 芯」编号含义不同）
+# 4) 本文件内带「[910B]」标记的注释行按需取消注释（共享内存 / HCCL / 内存碎片等）
+# 5) 模型预设：config/models.yaml → qwen3.6-27b-910b（TP=2 × DP=4 用满 8 卡）
 # =============================================================================
 
 version: '3.8'
@@ -18,17 +31,30 @@ services:
       dockerfile: docker/Dockerfile-ascend
       args:
         BASE_IMAGE: ${BASE_IMAGE:-quay.io/ascend/vllm-ascend:v0.23.0-310p}
+        # [910B] BASE_IMAGE: ${BASE_IMAGE:-quay.io/ascend/vllm-ascend:v0.23.0}
         VLLM_REQUIREMENTS_PROFILE: ${VLLM_REQUIREMENTS_PROFILE:-extras}
     # Ascend Docker Runtime 已装且 default-runtime=ascend 时可省略；显式写出更清晰
     runtime: ${ASCEND_DOCKER_RUNTIME:-ascend}
     privileged: true
+    # [910B] 多卡 TP/DP 进程间通信与多模态预处理走 /dev/shm，Docker 默认仅 64MB，8 卡须调大（或改用 ipc: host）
+    # shm_size: "32g"
     environment:
       - ASCEND_RT_VISIBLE_DEVICES=${ASCEND_RT_VISIBLE_DEVICES:-0,1,2,3}
+      # [910B] 8 卡默认值（亦可只在 .env 中设置，二选一）：
+      # - ASCEND_RT_VISIBLE_DEVICES=${ASCEND_RT_VISIBLE_DEVICES:-0,1,2,3,4,5,6,7}
       # 覆盖基座 compose 里偏 conda/系统的 PATH：须优先厂商 Python（含 torch_npu 与 extras 的 pyyaml）
       # v0.10.*-310p → python3.11.13；v0.23.*-310p → python3.12.13（两者都写上，存在的目录生效）
+      # [910B] A2 镜像同为 Python 3.12；若目录名不同（docker run --rm <镜像> ls /usr/local/ 确认），在下行前部补上
       - PATH=/usr/local/python3.12.13/bin:/usr/local/python3.11.13/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      # [910B] vllm-ascend 官方 A2 单机推荐运行期变量（TASK_QUEUE_ENABLE=1 / OMP_NUM_THREADS=1 镜像已内置）：
+      # - PYTORCH_NPU_ALLOC_CONF=expandable_segments:True   # 减少 HBM 碎片，降低 OOM 概率
+      # - HCCL_BUFFSIZE=512                                 # HCCL 卡间集合通信缓冲（MB）
+      # - OMP_PROC_BIND=false
     volumes:
       # Runtime 通常会自动注入设备；下列挂载为兼容旧环境 / 兜底（路径以现场驱动安装为准）
       - /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro
       - /usr/local/bin/npu-smi:/usr/local/bin/npu-smi:ro
       - /dev:/dev
+      # [910B] Runtime 26.1.0（< 26.3.0）不会自动挂载下列路径，vllm-ascend 官方 A2 示例显式挂载：
+      # - /usr/local/dcmi:/usr/local/dcmi:ro
+      # - /etc/ascend_install.info:/etc/ascend_install.info:ro

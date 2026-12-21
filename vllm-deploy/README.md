@@ -42,7 +42,7 @@ cp .env.example .env
 - `docker/docker-compose.nvidia-omni.yml`：英伟达 **vLLM-Omni** 文生视频（`Dockerfile-nvidia-omni`；独立镜像/容器；默认端口 **8001**、预设 `wan2.2-t2v-a14b-a100`）。与 LLM `vllm==0.17` 栈分离。
 - `docker/docker-compose.cambricon.yml`：寒武纪（`Dockerfile-mx`、`privileged`、`MLU_VISIBLE_DEVICES`、`/dev` 透传）。
 - `docker/docker-compose.mthreads.yml`：沐曦（`Dockerfile-mx`、Metax 默认 `BASE_IMAGE`、`privileged`、`MX_VISIBLE_DEVICES`、`/dev` 透传）。
-- `docker/docker-compose.ascend.yml`：昇腾（`Dockerfile-ascend`、默认 `quay.io/ascend/vllm-ascend:v0.23.0-310p`、`runtime: ascend`、`ASCEND_RT_VISIBLE_DEVICES`、驱动卷）。
+- `docker/docker-compose.ascend.yml`：昇腾（`Dockerfile-ascend`、默认 `quay.io/ascend/vllm-ascend:v0.23.0-310p`、`runtime: ascend`、`ASCEND_RT_VISIBLE_DEVICES`、驱动卷）。910B 8 卡沿用同一 overlay，仅换 A2 镜像 `v0.23.0` 并取消注释 `[910B]` 项，见下文「昇腾 910B 8 卡部署」。
 
 平台选择方式：
 
@@ -267,6 +267,71 @@ docker compose -f docker-compose.nvidia-omni.yml down
 - 依赖：`requirements-omni.txt`
 - 镜像：`docker/Dockerfile-nvidia-omni`
 - Compose：`docker/docker-compose.nvidia-omni.yml`
+
+## 昇腾 910B 8 卡部署（可选；默认仍为 310P）
+
+> 本节仅针对 **vllm-deploy** 在 **Atlas 800I A2 / 800T A2（8×910B，单卡 64GB HBM）** 上的部署，8 张卡**全部**分配给 vLLM。  
+> 仓库内所有 910B 配置均为**注释状态**，默认生效的仍是 Atlas 300I Duo（310P）配置；切换时按下文逐项取消注释。
+
+### 版本配套（整线配套，勿单独升级某一项）
+
+| 层级 | 组件 | 910B（Atlas A2）版本 | 对照：当前 310P 默认 |
+|------|------|----------------------|----------------------|
+| 容器镜像 | vLLM-Ascend 底座 | `quay.io/ascend/vllm-ascend:v0.23.0`（Ubuntu 22.04）<br>可选 `v0.23.0-openeuler`、补丁版 `v0.23.0.post1` / `v0.23.0.post1-openeuler` | `v0.23.0-310p` |
+| 容器镜像 | 镜像内软件 | vLLM 0.23.0 / CANN **9.1.0**（含 Toolkit + ops + NNAL）/ Python 3.12 / torch 2.10.0 / torch_npu 2.10.0.post4 / triton-ascend 3.2.2 / `SOC_VERSION=ascend910b1` | CANN 9.1.0（310P 专用包）/ Python 3.12 / 无 triton-ascend |
+| 容器镜像 | 镜像基座 | `quay.io/ascend/cann:9.1.0-910b-ubuntu22.04-py3.12` | 310p 专用 CANN 基座 |
+| 宿主机 | NPU 驱动 | `Ascend-hdk-910b-npu-driver_26.1.1_linux-aarch64.run`（鲲鹏机型）<br>`Ascend-hdk-910b-npu-driver_26.1.1_linux-x86-64.run`（x86 机型）<br>在线：`yum install -y Ascend910B-driver-26.1.1` / `apt-get install ascend910b-driver=26.1.1` | `Ascend-hdk-310p-npu-driver_26.1.1` |
+| 宿主机 | NPU 固件 | `Ascend-hdk-910b-npu-firmware_9.0.0.9.220.run`（**文件名为固件号，不是 26.1.1**） | `Ascend-hdk-310p-npu-firmware_9.0.0.9.220.run` |
+| 宿主机 | Ascend Docker Runtime | `Ascend-docker-runtime_26.1.0_linux-<aarch64\|x86_64>.run`（MindCluster 26.1.0；补丁 26.1.1 亦兼容 HDK 26.1.X） | 同 26.1.0 |
+
+配套依据与兼容范围：
+
+- **CANN 9.1.0 与 HDK**：CANN 9.1.0 发行说明的标准配套为 HDK **26.0.RC1**，兼容 HDK **25.2.X / 25.3.X / 25.5.X / 26.0.RC1**（25.0.X 不兼容）；CANN 9.1.X 安装指南中 Atlas A2 在线安装的驱动版本为 **26.1.1**。本仓库与 310P 现场保持同一代 **HDK 26.1.1 + 固件 9.0.0.9.220**，便于统一运维。
+- **Runtime 与 HDK**：MindCluster（含 Ascend Docker Runtime）26.1.0 / 26.1.1 兼容 HDK 25.5.X / 26.0.X / 26.1.X、CANN 8.5.X～9.1.X。
+- **芯片包名必须为 `910b`**：不要下载 `310p`、`910`（Atlas 训练系列旧卡）、`a3` 的包；架构按服务器 CPU 选 `aarch64` 或 `x86-64`。
+- 驱动/固件下载：[昇腾社区固件与驱动](https://www.hiascend.com/hardware/firmware-drivers)（产品选 Atlas 800I A2 / 800T A2，CANN 9.1.0，HDK 26.1.1）；OBS 路径同 310P：`https://ascend-repo.obs.cn-east-2.myhuaweicloud.com/Ascend%20HDK/Ascend%20HDK%2026.1.1/`（需带 `Referer: https://www.hiascend.com/`）。
+- 版本核对入口：[昇腾版本配套查询助手](https://www.hiascend.com/developer/download/compatibility)、[vLLM-Ascend 安装文档 v0.23.0](https://docs.vllm.ai/projects/ascend/en/v0.23.0/installation.html)。
+
+### 宿主机安装顺序
+
+```bash
+# 首次安装：驱动 → 固件；覆盖升级：固件 → 驱动（均为 root）
+./Ascend-hdk-910b-npu-driver_26.1.1_linux-aarch64.run --full --install-for-all
+./Ascend-hdk-910b-npu-firmware_9.0.0.9.220.run --full
+reboot
+npu-smi info                          # 应看到 8 个 910B（910B1/B2/B3 为 64GB；910B4 为 32GB，不适用本节参数）
+cat /usr/local/Ascend/driver/version.info   # Version=26.1.1
+
+./Ascend-docker-runtime_26.1.0_linux-aarch64.run --install
+systemctl daemon-reload && systemctl restart docker
+docker info --format 'default={{.DefaultRuntime}}'   # 期望 default=ascend
+```
+
+### 切换步骤（取消注释即可，无需改代码）
+
+| 文件 | 操作 |
+|------|------|
+| `.env`（由 `.env.example` 复制） | 注释掉 310P 块的 `BASE_IMAGE` / `ASCEND_RT_VISIBLE_DEVICES` / `TENSOR_PARALLEL_SIZE`；取消注释「昇腾 910B 8 卡」块；`MODEL_PRESET=qwen3.6-27b-910b` |
+| `docker/docker-compose.ascend.yml` | 取消注释带 `[910B]` 标记的 `shm_size`、`PYTORCH_NPU_ALLOC_CONF` / `HCCL_BUFFSIZE` / `OMP_PROC_BIND`、`/usr/local/dcmi` 与 `/etc/ascend_install.info` 挂载 |
+| `docker/Dockerfile-ascend` | 无需修改（`BASE_IMAGE` 由 `.env` 传入）；构建逻辑对 A2 镜像通用 |
+| `config/models.yaml` | 取消注释 `qwen3.6-27b-910b` 预设 |
+
+关键参数（`qwen3.6-27b-910b`，按单卡 64GB）：
+
+- **TP=2 × DP=4 = 8 卡**：BF16 权重约 54GB，TP=2 时每卡约 27GB 权重，余量给 KV Cache；其余卡做数据并行提升吞吐（vLLM-Ascend 官方「DP 优先」建议）。DP 通过预设 `extra_args` 传入 `--data-parallel-size 4`。
+- `.env` 中 `TENSOR_PARALLEL_SIZE` 会覆盖预设，**必须为 2**；`TP × DP` 必须等于可见卡数 8。
+- `dtype=bfloat16`、`FULL_DECODE_ONLY` 图模式、`max_model_len=131072`、`max_num_seqs=32`（每个 DP 组）、关 prefix caching。
+- `served_model_name` 仍为 `qwen3.6-27b`，上层应用无需改配置。
+
+```bash
+cd vllm-deploy
+./deploy.sh --platform ascend
+docker logs -f vllm-service          # 期望启动命令含 --tensor-parallel-size 2 --data-parallel-size 4 --dtype bfloat16
+npu-smi info                         # 8 张卡均有 HBM 占用
+curl -s http://127.0.0.1:8000/v1/models
+```
+
+回退 310P：恢复 `.env` 中 310P 块与原 `MODEL_PRESET`，重新注释 910B 项后 `./deploy.sh --platform ascend`。
 
 ## 监控（已废弃内嵌 profile）
 

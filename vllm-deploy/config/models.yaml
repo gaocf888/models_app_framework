@@ -482,6 +482,56 @@ presets:
         - "./videos"
     description: "Qwen3.6-27B W8A8-310P；Duo×2 TP=4 / ascend / 32K / enforce_eager（310P 不支持本模型图加速）/ 默认关 thinking"
 
+  # ---------- [可选] Qwen3.6-27B · 昇腾 910B 8 卡（默认注释；默认仍为上方 310P 预设）----------
+  # 硬件：Atlas 800I A2 / 800T A2，8×910B，单卡 64GB HBM（共 512GB），8 卡全部给 vLLM
+  # 底座：quay.io/ascend/vllm-ascend:v0.23.0（A2 镜像，CANN 9.1.0；勿用 -310p 镜像）
+  # 宿主机：Ascend-hdk-910b-npu-driver 26.1.1 + Ascend-hdk-910b-npu-firmware 9.0.0.9.220 + Docker Runtime 26.1.0
+  # 权重：与 310P 共用官方 BF16 权重 Qwen/Qwen3.6-27B（./models/Qwen3.6-27B）；
+  #   *-W8A8-310P 量化权重为 310P 专用，910B 不可用（910B 量化请用 Eco-Tech/Qwen3.6-27B-w8a8 + quantization: ascend）
+  # 并行（官方「DP 优先」原则）：BF16 权重约 54GB，TP=2 即可（每卡约 27GB 权重 + 余量给 KV），
+  #   剩余卡做数据并行：TP=2 × DP=4 = 8 卡。DP 经 extra_args 传入（start.py 无独立 DP 字段）。
+  #   .env 须 TENSOR_PARALLEL_SIZE=2 / ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7；
+  #   单请求要更长上下文（>128K）时可改 TP=4 × DP=2，或 TP=8 去掉 DP（TP×DP 必须 = 8）
+  # 与 310P 的差异（910B 硬件无 310P 的限制）：
+  #   - dtype bfloat16（模型原生精度；310P 不支持 BF16 才用 float16）
+  #   - 开图模式 FULL_DECODE_ONLY（310P 对本模型须 enforce_eager）
+  #   - max_model_len 128K（模型原生上限 262144；64GB 卡可上探，OOM 先降 max_num_seqs）
+  #   - 关 prefix caching：官方说明本模型 hybrid KV 开前缀缓存时有效 block 极大（约 2048），收益低
+  #   - 无 FP8 硬件：HF FP8 权重在 910B 上同样不可用
+  # 参考：https://docs.vllm.ai/projects/ascend/en/latest/tutorials/models/Qwen3.5-27B-Qwen3.6-27B.html
+  # served_model_name 与 310P 预设一致，上层应用无需改模型名。
+  # qwen3.6-27b-910b:
+  #   path: "./models/Qwen3.6-27B"
+  #   served_model_name: "qwen3.6-27b"
+  #   dtype: "bfloat16"
+  #   enforce_eager: false
+  #   block_size: 128
+  #   max_model_len: 131072
+  #   tensor_parallel_size: 2
+  #   gpu_memory_utilization: 0.90
+  #   max_num_seqs: 32                  # 每个 DP 组；总并发上限约 32×4=128
+  #   max_num_batched_tokens: 16384
+  #   enable_prefix_caching: false
+  #   compilation_config:
+  #     cudagraph_mode: "FULL_DECODE_ONLY"
+  #   extra_args:
+  #     - "--data-parallel-size"
+  #     - "4"
+  #     - "--mm-encoder-tp-mode"        # 视觉编码器按数据并行，避免 ViT 小算子跨卡切分
+  #     - "data"
+  #   # MTP 投机解码（可选，提升单流速度；稳定后再开）：start.py 无独立字段，须追加到上方 extra_args：
+  #   #   - "--speculative-config"
+  #   #   - '{"method":"qwen3_5_mtp","num_speculative_tokens":3}'
+  #   # 关闭思考请在 API extra_body.chat_template_kwargs.enable_thinking=false
+  #   multimodal:
+  #     enabled: true
+  #     limit_images: 4
+  #     limit_videos: 1
+  #     media_paths:
+  #       - "./images"
+  #       - "./videos"
+  #   description: "Qwen3.6-27B 多模态；昇腾 910B×8（64GB）TP=2×DP=4 / BF16 / 128K / decode 图加速"
+
   # ---------- Qwen3-30B-A3B（文本 MoE；激活约 3B，310P 吞吐优于稠密 27B）----------
   # 官方：https://docs.vllm.ai/projects/ascend/en/latest/tutorials/models/Qwen3-30B-A3B.html
   # 权重：Qwen/Qwen3-30B-A3B；310P 须 float16 + enforce_eager；现场四芯 TP=4
