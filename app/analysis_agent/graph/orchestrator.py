@@ -1303,6 +1303,7 @@ class SlotOrchestrator:
                 cancel_checker=state.get("_cancel_checker"),
                 prepared_viz_note=str((state.get("_prepared_viz") or {}).get("note") or ""),
                 period_label=str(((state.get("options") or {}).get("_resolved") or {}).get("period_label") or ""),
+                monitor_span=str(((state.get("options") or {}).get("_resolved") or {}).get("monitor_span") or ""),
             )
             if live and static_post:
                 # 同段后缀紧接叙述；分段后缀仍空行隔开（脚注①等）

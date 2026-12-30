@@ -32,7 +32,16 @@ FALLBACK_MAX_STEPS = {
     "subsidence_yearly": 5,
 }
 _RESOLVED_CORE = frozenset(
-    {"t_start", "t_end", "area", "period_label", "report_date", "issue_no", "report_kind"}
+    {
+        "t_start",
+        "t_end",
+        "area",
+        "period_label",
+        "report_date",
+        "issue_no",
+        "report_kind",
+        "monitor_span",
+    }
 )
 
 
@@ -113,6 +122,55 @@ def _parse_datetime(raw: str, *, as_end_date: bool = False) -> datetime:
 
 def _fmt(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _cn_date(d: date) -> str:
+    return f"{d.year}年{d.month}月{d.day}日"
+
+
+def _calendar_date_from_raw(raw: str) -> date | None:
+    text = (raw or "").strip()
+    if not text:
+        return None
+    if len(text) == 10 and text[4] == "-" and text[7] == "-":
+        return date.fromisoformat(text)
+    return _parse_datetime(text, as_end_date=False).date()
+
+
+def format_monitor_span(
+    t_start: str,
+    t_end: str,
+    *,
+    start_raw: str = "",
+    end_raw: str = "",
+    fallback: bool = False,
+) -> str:
+    """对外监测期：优先用请求传入的起止日历日；缺数回退后按实际计算窗（半开上界前一日）。"""
+    start_dt = parse_resolved_dt(t_start)
+    end_dt = parse_resolved_dt(t_end)
+    start_d = start_dt.date()
+    end_raw_s = (end_raw or "").strip()
+    if not fallback and end_raw_s:
+        parsed_end = _calendar_date_from_raw(end_raw_s)
+        parsed_start = _calendar_date_from_raw(start_raw)
+        if parsed_start is not None:
+            start_d = parsed_start
+        if parsed_end is not None:
+            end_d = parsed_end
+        else:
+            end_d = end_dt.date()
+    elif (
+        end_dt.hour == 0
+        and end_dt.minute == 0
+        and end_dt.second == 0
+        and end_dt.microsecond == 0
+    ):
+        end_d = (end_dt - timedelta(days=1)).date()
+    else:
+        end_d = end_dt.date()
+    if end_d < start_d:
+        end_d = start_d
+    return f"{_cn_date(start_d)}至{_cn_date(end_d)}"
 
 
 def _week_monday(d: date) -> date:
@@ -311,14 +369,8 @@ def resolve_period(
         if end_dt <= start_dt:
             raise PeriodValidationError("end_must_be_after_start")
         if analysis_type == "subsidence_quarterly":
-            # 季报起止须为标准 Q1~Q4 完整半开窗（如三季度 07-01～10-01）
-            expected_start, expected_end = complete_window_containing(analysis_type, start_dt)
-            if start_dt != expected_start or end_dt != expected_end:
-                raise PeriodValidationError(
-                    "quarter_window_must_be_complete_q1_q4:"
-                    f"got=[{_fmt(start_dt)},{_fmt(end_dt)}) "
-                    f"expected_for_start=[{_fmt(expected_start)},{_fmt(expected_end)})"
-                )
+            # 季报允许自定义起止；未传起止时仍默认上一完整季度。
+            # 标签仍按起点所属自然季生成（如「2026年第四季度」）。
             label = label_for_complete_window(analysis_type, start_dt, end_dt)
         else:
             label = (
@@ -357,6 +409,13 @@ def apply_resolved_period(
     resolved = resolve_period(analysis_type, opts, today=today)
     data = asdict(resolved)
     data.update(extra)
+    data["monitor_span"] = format_monitor_span(
+        str(data.get("t_start") or ""),
+        str(data.get("t_end") or ""),
+        start_raw=str(opts.get("start_time") or ""),
+        end_raw=str(opts.get("end_time") or ""),
+        fallback=bool(data.get("fallback")),
+    )
     opts["_resolved"] = data
     return opts
 
@@ -372,6 +431,8 @@ def overlay_resolved_window(
     out["t_start"] = _fmt(start)
     out["t_end"] = _fmt(end)
     out["period_label"] = label_for_complete_window(analysis_type, start, end)
+    # 回退窗按实际计算半开区间展示，不再沿用请求传入日期
+    out["monitor_span"] = format_monitor_span(out["t_start"], out["t_end"], fallback=True)
     return out
 
 

@@ -129,10 +129,19 @@ def _build_user_prompt(
     intent_context: list[str] | None,
     prepared_viz_note: str = "",
     period_label: str = "",
+    monitor_span: str = "",
 ) -> tuple[str, str]:
     subset = core.resolve_data_subset(gathered_data, slot.source_item_ids, strict=True)
     coverage = core.build_data_coverage_note(subset, task_status=task_status)
     facts = core.build_audit_facts(subset, query, slot_id=slot.id, task_status=task_status)
+    span = (monitor_span or "").strip()
+    if span and slot.id == "quarterly_preface":
+        facts = (
+            facts
+            + "\n- 监测期: "
+            + span
+            + "（正文监测期起止必须与此完全一致，禁止按自然季度补全为季初或季末）"
+        )
     rag_lines = core.rag_snippets_for_slot(context_snippets, gathered_data, slot.source_item_ids)
     rag_block = ""
     if rag_lines:
@@ -175,6 +184,7 @@ async def synthesize_section(
     cancel_checker: CancelChecker | None = None,
     prepared_viz_note: str = "",
     period_label: str = "",
+    monitor_span: str = "",
 ) -> SectionSynthesisResult:
     """
     llm_section 合成。
@@ -194,8 +204,9 @@ async def synthesize_section(
         intent_context=intent_context,
         prepared_viz_note=prepared_viz_note,
         period_label=period_label,
+        monitor_span=monitor_span,
     )
-    allowed = collect_allowed_numbers(facts, fallback, period_label)
+    allowed = collect_allowed_numbers(facts, fallback, period_label, monitor_span)
 
     if _should_use_react(use_react_agent=use_react_agent, slot=slot) and hybrid_rag is not None:
         try:

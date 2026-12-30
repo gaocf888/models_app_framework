@@ -219,6 +219,8 @@ def test_quarterly_compose_districts_and_layers() -> None:
     assert "为全市地面沉降防控及城市规划建设提供技术支撑" in body
     assert "{{NARRATIVE}}" in body
     assert "巡查" in (preface.narrative_instruction or "")
+    assert "监测期" in (preface.narrative_instruction or "")
+    assert "禁止自行改成完整季度" in (preface.narrative_instruction or "")
     city = next(c for c in spec.chapters if c.id == "city_plain")
     assert "最大" in " ".join(city.outline or [])
     city_outline = " ".join(city.outline or [])

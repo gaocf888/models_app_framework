@@ -18,6 +18,7 @@ from app.analysis_agent.period import (
     previous_complete_before,
     resolve_area,
     resolve_period,
+    format_monitor_span,
     step_back_complete_window,
 )
 from app.models.analysis_agent import AnalysisAgentOptions, AnalysisAgentRunRequest
@@ -51,13 +52,60 @@ def test_daily_yesterday() -> None:
     assert end.date() == date(2026, 9, 15)
 
 
-def test_quarterly_rejects_non_complete_window() -> None:
-    with pytest.raises(PeriodValidationError, match="quarter_window_must_be_complete"):
-        resolve_period(
-            "subsidence_quarterly",
-            {"start_time": "2026-07-01", "end_time": "2026-10-01"},
-            today=date(2026, 10, 15),
+def test_quarterly_accepts_custom_window() -> None:
+    # 季报不再强制完整 Q1~Q4；日期-only 上界仍按半开落到次日 0 点
+    resolved = resolve_period(
+        "subsidence_quarterly",
+        {"start_time": "2026-10-01", "end_time": "2026-12-21"},
+        today=date(2026, 12, 30),
+    )
+    assert resolved.t_start == "2026-10-01T00:00:00"
+    assert resolved.t_end == "2026-12-22T00:00:00"
+    assert "第四季度" in resolved.period_label
+
+
+def test_quarterly_accepts_datetime_end_without_complete_quarter() -> None:
+    resolved = resolve_period(
+        "subsidence_quarterly",
+        {
+            "start_time": "2026-10-01T00:00:00",
+            "end_time": "2026-12-21T00:00:00",
+        },
+        today=date(2026, 12, 30),
+    )
+    assert resolved.t_start == "2026-10-01T00:00:00"
+    assert resolved.t_end == "2026-12-21T00:00:00"
+
+
+def test_quarterly_monitor_span_uses_requested_dates() -> None:
+    opts = apply_resolved_period(
+        "subsidence_quarterly",
+        {"start_time": "2026-10-01", "end_time": "2026-12-21"},
+        today=date(2026, 12, 30),
+    )
+    assert opts["_resolved"]["monitor_span"] == "2026年10月1日至2026年12月21日"
+    opts_dt = apply_resolved_period(
+        "subsidence_quarterly",
+        {
+            "start_time": "2026-10-01T00:00:00",
+            "end_time": "2026-12-21T00:00:00",
+        },
+        today=date(2026, 12, 30),
+    )
+    assert opts_dt["_resolved"]["monitor_span"] == "2026年10月1日至2026年12月21日"
+    assert (
+        format_monitor_span(
+            "2026-10-01T00:00:00",
+            "2027-01-01T00:00:00",
         )
+        == "2026年10月1日至2026年12月31日"
+    )
+    default_opts = apply_resolved_period(
+        "subsidence_quarterly",
+        {},
+        today=date(2026, 12, 30),
+    )
+    assert default_opts["_resolved"]["monitor_span"] == "2026年7月1日至2026年9月30日"
 
 
 def test_quarterly_accepts_complete_q3_window() -> None:
